@@ -399,9 +399,9 @@ func (r *retryingFSProber) List(ctx context.Context, devPath string) ([]string, 
 // schedule until a parseable BOOT/BOOT2 line lands. A genuinely
 // unparseable SYSTEM.CNF (no BOOT line ever) exhausts the schedule and
 // returns nil, which RefineDiscType resolves to DATA — same as before.
-// Errors short-circuit on the first attempt (consistent with
-// retryingFSProber's err-then-retry behaviour) so an unreadable disc
-// still surfaces via the existing "system.cnf probe failed" warning.
+// Errors are retried through the same schedule; if the last attempt
+// still errors, that error is returned so an unreadable disc surfaces
+// via the existing "system.cnf probe failed" warning.
 type retryingSystemCNFProber struct {
 	inner   SystemCNFProber
 	backoff []time.Duration
