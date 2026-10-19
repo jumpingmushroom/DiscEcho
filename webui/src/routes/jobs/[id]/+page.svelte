@@ -12,6 +12,7 @@
   import LogPhaseViewer from '$lib/components/LogPhaseViewer.svelte';
   import { formatBytes } from '$lib/format';
   import { formatDuration } from '$lib/time';
+  import { pushToast } from '$lib/toasts';
   import type { Job } from '$lib/wire';
 
   $: id = $page.params.id;
@@ -121,8 +122,12 @@
   async function onCancel(): Promise<void> {
     if (!job) return;
     if (!confirm('Cancel this job?')) return;
-    await cancelJob(job.id);
-    goto('/');
+    try {
+      await cancelJob(job.id);
+      goto('/');
+    } catch (e) {
+      pushToast('error', 'Cancel failed: ' + (e as Error).message);
+    }
   }
 
   async function onDelete(): Promise<void> {
