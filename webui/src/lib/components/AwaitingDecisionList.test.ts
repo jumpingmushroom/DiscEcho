@@ -151,6 +151,37 @@ describe('AwaitingDecisionList', () => {
     expect(queryByText('Disc 2')).toBeNull();
   });
 
+  it('hides an older disc with no jobs in $jobs whose lifecycle says it was handled', async () => {
+    discs.set({
+      '1': disc('1', { lifecycle_state: 'done' }),
+      '2': disc('2', { lifecycle_state: 'awaiting_encode' }),
+    });
+    const { container } = render(AwaitingDecisionList);
+    await tick();
+    expect(container.querySelector('[data-testid="awaiting-decision-list"]')).toBeNull();
+  });
+
+  it('surfaces an older failed disc with no jobs in $jobs, without an auto-rip countdown', async () => {
+    discs.set({
+      '1': disc('1', {
+        lifecycle_state: 'failed',
+        candidates: [{ source: 'TMDB', title: 'Sure Thing', confidence: 95, media_type: 'movie' }],
+      }),
+    });
+    const { getAllByText, queryByText } = render(AwaitingDecisionList);
+    await tick();
+    expect(getAllByText(/Awaiting decision/i).length).toBe(1);
+    expect(queryByText(/Auto-rip in/)).toBeNull();
+  });
+
+  it('prefers live $jobs over a stale lifecycle_state', async () => {
+    discs.set({ '1': disc('1', { lifecycle_state: 'awaiting_decision' }) });
+    jobs.set([job('1', 'running')]);
+    const { container } = render(AwaitingDecisionList);
+    await tick();
+    expect(container.querySelector('[data-testid="awaiting-decision-list"]')).toBeNull();
+  });
+
   it('caps the list at 3 cards', async () => {
     discs.set({
       '1': disc('1'),

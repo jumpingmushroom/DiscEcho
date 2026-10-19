@@ -26,6 +26,16 @@
       )
       .map((j) => j.disc_id),
   );
+  // $jobs carries only active + the 50 most recent finished jobs, so an
+  // older disc may have none there. Then fall back to the daemon-computed
+  // lifecycle_state, applying the same rule: handled states hide the card,
+  // failed/cancelled/interrupted keep it.
+  $: discsInJobs = new Set($jobs.filter((j) => (j.kind ?? 'rip') !== 'scan').map((j) => j.disc_id));
+  const HANDLED_LIFECYCLES = new Set(['ripping', 'awaiting_encode', 'encoding', 'done']);
+  function isPending(d: Disc, inJobs: Set<string>, handled: Set<string>): boolean {
+    if (inJobs.has(d.id)) return !handled.has(d.id);
+    return !HANDLED_LIFECYCLES.has(d.lifecycle_state ?? 'awaiting_decision');
+  }
 
   // No filter on candidate count: a disc with zero candidates is still
   // an awaiting decision — it just means MusicBrainz / TMDB didn't
@@ -34,7 +44,7 @@
   // drive just snaps back to idle). The card itself renders the right
   // copy + affordances for zero-candidate discs based on disc.type.
   $: pending = Object.values($discs)
-    .filter((d: Disc) => !discsWithRipJob.has(d.id))
+    .filter((d: Disc) => isPending(d, discsInJobs, discsWithRipJob))
     .sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
     .slice(0, 3);
 

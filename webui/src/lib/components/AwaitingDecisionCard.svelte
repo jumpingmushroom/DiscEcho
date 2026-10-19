@@ -136,12 +136,17 @@
   // can still be retried manually via the Start button. Mirrors the
   // terminal-failure set AwaitingDecisionList uses to keep the card.
   // A scan job is not a rip and never counts.
-  $: priorFailedRip = $jobs.some(
-    (j) =>
-      j.disc_id === liveDisc.id &&
-      (j.kind ?? 'rip') !== 'scan' &&
-      (j.state === 'failed' || j.state === 'cancelled' || j.state === 'interrupted'),
-  );
+  // lifecycle_state covers discs whose failed jobs aged out of $jobs.
+  $: priorFailedRip =
+    $jobs.some(
+      (j) =>
+        j.disc_id === liveDisc.id &&
+        (j.kind ?? 'rip') !== 'scan' &&
+        (j.state === 'failed' || j.state === 'cancelled' || j.state === 'interrupted'),
+    ) ||
+    liveDisc.lifecycle_state === 'failed' ||
+    liveDisc.lifecycle_state === 'cancelled' ||
+    liveDisc.lifecycle_state === 'interrupted';
 
   // Auto-confirm fires in batch mode for two cases:
   //   1. A high-confidence candidate (Redump 100, BootCodeIndex 90, MB ≥50).
