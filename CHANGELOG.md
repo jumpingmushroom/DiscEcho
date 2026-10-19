@@ -6,6 +6,53 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- Sega Saturn discs are now auto-detected (IP.BIN at sector 0). The unused
+  Dreamcast/Xbox auto-detect probers were removed; those stay manual-override.
+- UHD profiles are passthrough-only: `MakeMKV+HandBrake` was offered but never
+  transcoded. Existing UHD profiles using it are migrated to `MakeMKV`.
+- Blu-ray profiles now honour the engine (`MakeMKV` = passthrough, no re-encode)
+  and the quality tier (`quality_rf` / `encoder_preset`) instead of a hard-coded
+  RF 19.
+- Deleted or renamed built-in profiles are no longer recreated on every boot.
+- Deleting a job whose transcode is still pending now returns 409 instead of
+  silently deleting the transcode with it.
+
+### Fixed
+- Clearing/pruning history no longer cascade-deletes queued or running
+  transcode jobs of finished rips.
+- Post-rip Redump MD5 identification now works with public dats (entries without
+  boot codes were skipped), and the match is saved to the disc row.
+- DVD title picks on the default `MakeMKV+HandBrake` engine ripped the wrong
+  titles (HandBrake vs MakeMKV title numbering).
+- Unidentified game discs, same-label VCDs, multi-title DVD movie rips and audio
+  CD cue sheets no longer collide or land with the wrong extension at the move
+  step; a failed VCD move keeps the extracted tracks.
+- Failed eject / title-scan steps were shown as done.
+- redumper REFINE/SPLIT passes were killed as "stalled" after 20 minutes.
+- dvdbackup/ddrescue could drop their final error lines; a very long MakeMKV
+  scan line could hang the scan.
+- Starting a rip no longer wipes the disc's scan results / IGDB cover, and
+  re-identify / type override keep the fresh metadata and re-run IGDB enrichment.
+- Start no longer blocks every drive while TMDB is slow; Start and Scan can no
+  longer queue two jobs for one disc; skipping/ejecting can no longer delete a
+  just-created job.
+- A cancelled or timed-out eject request no longer leaves the drive stuck in
+  `ejecting`; failed identifies now update the dashboard instead of staying on
+  "Identifying…".
+- Editing only the IGDB client ID no longer fails validation; the TMDB key no
+  longer leaks in error messages.
+- Removing the MakeMKV key in Settings now unregisters makemkvcon.
+- MusicBrainz/IGDB rate limits are honoured under concurrent requests; a job
+  cancelled during setup is recorded as cancelled, not failed.
+- Webui: the auto-rip countdown is cancelled by a disc-type override; the
+  picked candidate survives the title picker; old discs no longer reappear as
+  "Awaiting decision"; encodes stay visible after eject or while the drive rips
+  the next disc; the job log no longer goes blank when a job finishes; history
+  Stop/Re-rip target the right job and profile; the Redump tip only shows when
+  dat coverage is actually missing.
+- `/api/version` build date now reflects the actual build time.
+
 ## [0.33.2] - 2026-05-24
 
 ### Fixed
