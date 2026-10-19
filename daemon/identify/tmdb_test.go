@@ -2,6 +2,7 @@ package identify_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -310,5 +311,43 @@ func TestTMDBClient_Reconfigure_SwapsAPIKey(t *testing.T) {
 	}
 	if capturedKeys[0] != "first-key" || capturedKeys[1] != "second-key" {
 		t.Errorf("captured keys: %v want [first-key second-key]", capturedKeys)
+	}
+}
+
+type failingTransport struct{}
+
+func (failingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("dial tcp: lookup api.themoviedb.org: no such host")
+}
+
+// TestTMDB_TransportErrorRedactsAPIKey: *url.Error embeds the full request
+// URL, so without redaction a DNS/TLS/timeout failure leaks api_key into
+// job errors and logs.
+func TestTMDB_TransportErrorRedactsAPIKey(t *testing.T) {
+	const key = "s3cret-tmdb-key"
+	c := identify.NewTMDBClient(identify.TMDBConfig{
+		APIKey:     key,
+		BaseURL:    "https://api.themoviedb.org/3",
+		HTTPClient: &http.Client{Transport: failingTransport{}},
+	})
+	ctx := context.Background()
+	calls := map[string]func() error{
+		"search":  func() error { _, err := c.SearchMovie(ctx, "Arrival"); return err },
+		"runtime": func() error { _, err := c.MovieRuntime(ctx, 1); return err },
+		"details": func() error { _, err := c.MovieDetails(ctx, 1); return err },
+		"season":  func() error { _, err := c.SeasonEpisodes(ctx, 1, 1); return err },
+	}
+	for name, call := range calls {
+		err := call()
+		if err == nil {
+			t.Fatalf("%s: want transport error", name)
+		}
+		if strings.Contains(err.Error(), key) {
+			t.Errorf("%s: error leaks api key: %v", name, err)
+		}
+		var ue *url.Error
+		if !errors.As(err, &ue) {
+			t.Errorf("%s: want *url.Error preserved, got %T", name, err)
+		}
 	}
 }

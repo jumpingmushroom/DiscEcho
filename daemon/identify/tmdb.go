@@ -3,6 +3,7 @@ package identify
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -154,7 +155,7 @@ func (c *tmdbClient) MovieRuntime(ctx context.Context, tmdbID int) (int, error) 
 	req.Header.Set("Accept", "application/json")
 	resp, err := snap.HTTPClient.Do(req)
 	if err != nil {
-		return 0, err
+		return 0, redactURLError(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -205,7 +206,7 @@ func (c *tmdbClient) SeasonEpisodes(ctx context.Context, tvID, seasonNumber int)
 	req.Header.Set("Accept", "application/json")
 	resp, err := snap.HTTPClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, redactURLError(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -301,7 +302,7 @@ func (c *tmdbClient) details(ctx context.Context, endpoint, directorJob string) 
 
 	resp, err := snap.HTTPClient.Do(req)
 	if err != nil {
-		return DiscMetadata{}, err
+		return DiscMetadata{}, redactURLError(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -550,7 +551,7 @@ func (c *tmdbClient) search(
 
 	resp, err := snap.HTTPClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, redactURLError(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -579,4 +580,16 @@ func (c *tmdbClient) search(
 		out = out[:tmdbCandidateCap]
 	}
 	return out, nil
+}
+
+// redactURLError strips the query string from a transport *url.Error so
+// the api_key never reaches job errors, logs, or API responses.
+func redactURLError(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		if i := strings.IndexByte(ue.URL, '?'); i >= 0 {
+			ue.URL = ue.URL[:i]
+		}
+	}
+	return err
 }
