@@ -389,22 +389,19 @@ func (h *Handlers) resolveEpisodeMap(ctx context.Context, disc *state.Disc, seas
 func (h *Handlers) DeleteDisc(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 
-	hasJob, err := h.Store.DiscHasAnyJob(r.Context(), id)
+	// Atomic: a job created between a separate check and the delete would
+	// be cascade-deleted along with the disc.
+	deleted, err := h.Store.DeleteDiscIfNoJobs(r.Context(), id)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if hasJob {
-		writeError(w, http.StatusConflict, "disc has job history; cannot delete")
-		return
-	}
-
-	if err := h.Store.DeleteDisc(r.Context(), id); err != nil {
-		if errors.Is(err, state.ErrNotFound) {
+	if !deleted {
+		if _, err := h.Store.GetDisc(r.Context(), id); errors.Is(err, state.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "disc not found")
 			return
 		}
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, http.StatusConflict, "disc has job history; cannot delete")
 		return
 	}
 
