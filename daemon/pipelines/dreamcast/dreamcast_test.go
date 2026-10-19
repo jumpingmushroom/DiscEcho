@@ -150,6 +150,7 @@ func TestRun_PostRipMD5Hit(t *testing.T) {
 	libRoot := t.TempDir()
 	workRoot := t.TempDir()
 
+	st := &fakeDiscStore{}
 	h := dreamcast.New(dreamcast.Deps{
 		Redumper:    &fakeRedumper{binData: binData},
 		CHDMan:      &fakeCHDMan{},
@@ -157,6 +158,7 @@ func TestRun_PostRipMD5Hit(t *testing.T) {
 		Tools:       newRegistry(),
 		LibraryRoot: libRoot,
 		WorkRoot:    workRoot,
+		DiscStore:   st,
 	})
 	prof := &state.Profile{
 		ID:                 "p-dc",
@@ -193,6 +195,11 @@ func TestRun_PostRipMD5Hit(t *testing.T) {
 		t.Errorf("MetadataID = %q, want HDR-0009", disc.MetadataID)
 	}
 
+	// The hit must reach the disc row, not just the in-memory disc.
+	if st.title != "Sonic Adventure" || st.metadataID != "HDR-0009" || len(st.cands) != 1 {
+		t.Errorf("persisted = %+v", st)
+	}
+
 	// File must land at the path rendered using the updated title.
 	want := filepath.Join(libRoot, "Sonic Adventure (USA)", "Sonic Adventure (USA).chd")
 	if _, err := os.Stat(want); err != nil {
@@ -214,6 +221,21 @@ func TestRun_PostRipMD5Hit(t *testing.T) {
 			t.Errorf("step %d = %s, want %s", i, starts[i], wantOrder[i])
 		}
 	}
+}
+
+type fakeDiscStore struct {
+	title, metadataID string
+	cands             []state.Candidate
+}
+
+func (f *fakeDiscStore) UpdateDiscMetadata(_ context.Context, _, title string, _ int, _, metadataID string) error {
+	f.title, f.metadataID = title, metadataID
+	return nil
+}
+
+func (f *fakeDiscStore) UpdateDiscCandidates(_ context.Context, _ string, cands []state.Candidate) error {
+	f.cands = cands
+	return nil
 }
 
 func TestRun_PostRipMD5Miss(t *testing.T) {

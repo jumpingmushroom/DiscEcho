@@ -54,6 +54,8 @@ type Deps struct {
 	URLsForTrigger func(ctx context.Context, trigger string) []string
 	// ShouldEject gates the rip-end eject step; nil = always eject.
 	ShouldEject func(ctx context.Context) bool
+	// DiscStore persists a post-rip identify hit to the disc row. Optional.
+	DiscStore pipelines.DiscIdentityStore
 }
 
 // Handler implements pipelines.Handler for Sega Dreamcast.
@@ -237,7 +239,9 @@ func (h *Handler) RunTranscode(ctx context.Context, result pipelines.RipResult, 
 	track01Path := filepath.Join(ripDir, spoolName+"01.bin")
 
 	sink.OnStepStart(state.StepCompress)
-	h.tryMD5Identify(track01Path, disc)
+	if h.tryMD5Identify(track01Path, disc) {
+		pipelines.PersistDiscIdentity(ctx, h.deps.DiscStore, disc)
+	}
 
 	chdPath := filepath.Join(result.SpoolPath, spoolName+".chd")
 	if err := h.deps.CHDMan.CreateCHD(ctx, gdiPath, chdPath, pipelines.NewStepSink(sink, state.StepCompress)); err != nil {
@@ -252,7 +256,7 @@ func (h *Handler) RunTranscode(ctx context.Context, result pipelines.RipResult, 
 		region = disc.Candidates[0].Region
 	}
 	rel, err := pipelines.RenderOutputPath(prof.OutputPathTemplate, pipelines.OutputFields{
-		Title:  disc.Title,
+		Title:  pipelines.OutputTitle(disc),
 		Year:   disc.Year,
 		Region: region,
 	})
@@ -273,27 +277,32 @@ func (h *Handler) RunTranscode(ctx context.Context, result pipelines.RipResult, 
 
 // tryMD5Identify hashes track01Path and looks it up in RedumpDB. On hit it
 // mutates disc in place so the output template is rendered with the correct
-// title and region. On miss it logs a warning and leaves disc unchanged.
-func (h *Handler) tryMD5Identify(track01Path string, disc *state.Disc) {
+// title and region, and reports true. On miss it logs a warning and leaves
+// disc unchanged.
+func (h *Handler) tryMD5Identify(track01Path string, disc *state.Disc) bool {
 	if h.deps.RedumpDB == nil {
 		slog.Warn("dreamcast: no RedumpDB; skipping post-rip identification")
-		return
+		return false
 	}
 	got, err := pipelines.MD5File(track01Path)
 	if err != nil {
 		slog.Warn("dreamcast: md5 hash failed", "err", err)
-		return
+		return false
 	}
 	entry := h.deps.RedumpDB.LookupByMD5(got)
 	if entry == nil {
 		slog.Warn("dreamcast: no Redump match for disc", "md5", got)
-		return
+		return false
 	}
 	slog.Info("dreamcast: matched", "title", entry.Title, "md5", got)
 	disc.Title = entry.Title
 	disc.Year = entry.Year
 	disc.MetadataProvider = "Redump"
-	disc.MetadataID = entry.BootCode
+	// Public dats carry no boot codes; keep the IP.BIN product code rather
+	// than blank it.
+	if entry.BootCode != "" {
+		disc.MetadataID = entry.BootCode
+	}
 	// Append a Candidate so region is available to the output template
 	// renderer, matching the same pattern Saturn uses at identify-time.
 	disc.Candidates = []state.Candidate{{
@@ -303,6 +312,7 @@ func (h *Handler) tryMD5Identify(track01Path string, disc *state.Disc) {
 		Region:     entry.Region,
 		Confidence: 100,
 	}}
+	return true
 }
 
 func (h *Handler) createWorkDir(discID string) (string, error) {

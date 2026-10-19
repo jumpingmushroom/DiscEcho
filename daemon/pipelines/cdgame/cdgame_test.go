@@ -237,6 +237,7 @@ func TestHandler_RunTranscode_MD5Identify(t *testing.T) {
 	// fakeRedumper writes "BINDATA" to rip.bin; MD5 = 9258e2e3e92d88a2c680770b886d1163
 	binData := []byte("BINDATA")
 	db := makeRedumpDB(t, "T-123456N", "Sonic CD", "USA", 1993, binData)
+	st := &fakeDiscStore{}
 
 	lib := t.TempDir()
 	work := t.TempDir()
@@ -250,6 +251,7 @@ func TestHandler_RunTranscode_MD5Identify(t *testing.T) {
 		RedumpDB:        db,
 		LibraryRoot:     lib,
 		WorkRoot:        work,
+		DiscStore:       st,
 	})
 
 	disc := &state.Disc{ID: "disc-segacd-1", Title: "Unknown Disc", Year: 0}
@@ -283,6 +285,55 @@ func TestHandler_RunTranscode_MD5Identify(t *testing.T) {
 	dst := filepath.Join(lib, "Sonic CD (1993)", "Sonic CD.chd")
 	if _, err := os.Stat(dst); err != nil {
 		t.Errorf("expected output at %s: %v", dst, err)
+	}
+
+	// The hit must reach the disc row, not just the in-memory disc.
+	if st.title != "Sonic CD" || st.year != 1993 || st.provider != "Redump" || st.metadataID != "T-123456N" {
+		t.Errorf("persisted metadata = %+v", st)
+	}
+	if len(st.cands) != 1 || st.cands[0].Region != "USA" {
+		t.Errorf("persisted candidates = %+v", st.cands)
+	}
+}
+
+type fakeDiscStore struct {
+	title, provider, metadataID string
+	year                        int
+	cands                       []state.Candidate
+	calls                       int
+}
+
+func (f *fakeDiscStore) UpdateDiscMetadata(_ context.Context, _, title string, year int, provider, metadataID string) error {
+	f.calls++
+	f.title, f.year, f.provider, f.metadataID = title, year, provider, metadataID
+	return nil
+}
+
+func (f *fakeDiscStore) UpdateDiscCandidates(_ context.Context, _ string, cands []state.Candidate) error {
+	f.cands = cands
+	return nil
+}
+
+// Two unidentified MD5-only discs used to both render "()/().chd"; the
+// second failed at move after a full rip. Each must get a unique path.
+func TestHandler_RunTranscode_UnidentifiedDiscsGetUniquePaths(t *testing.T) {
+	lib := t.TempDir()
+	h := cdgame.New(cdgame.Deps{
+		DiscType: state.DiscTypeSegaCD, WorkPrefix: "segacd", PostRipIdentify: true,
+		Identifier: stubIdentifier{disc: &state.Disc{}},
+		Redumper:   &fakeRedumper{}, CHDMan: &fakeCHDMan{}, RedumpDB: identify.NewEmptyRedumpDB(),
+		LibraryRoot: lib, WorkRoot: t.TempDir(),
+	})
+	prof := &state.Profile{OutputPathTemplate: "{{.Title}} ({{.Region}})/{{.Title}} ({{.Region}}).chd"}
+	for _, id := range []string{"aaaaaaaa-1111", "bbbbbbbb-2222"} {
+		disc := &state.Disc{ID: id, Type: state.DiscTypeSegaCD}
+		if err := h.Run(context.Background(), &state.Drive{DevPath: "/dev/sr0"}, disc, prof, testutil.NewRecordingSink()); err != nil {
+			t.Fatalf("Run(%s) err = %v", id, err)
+		}
+	}
+	matches, _ := filepath.Glob(filepath.Join(lib, "*", "*.chd"))
+	if len(matches) != 2 {
+		t.Errorf("want 2 distinct outputs, got %v", matches)
 	}
 }
 

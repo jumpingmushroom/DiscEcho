@@ -76,6 +76,8 @@ type Deps struct {
 	URLsForTrigger func(ctx context.Context, trigger string) []string
 	// ShouldEject gates the rip-end eject step; nil = always eject.
 	ShouldEject func(ctx context.Context) bool
+	// DiscStore persists a post-rip identify hit to the disc row. Optional.
+	DiscStore pipelines.DiscIdentityStore
 }
 
 // Handler implements pipelines.Handler and pipelines.SplittableHandler for
@@ -218,7 +220,9 @@ func (h *Handler) RunTranscode(ctx context.Context, result pipelines.RipResult, 
 
 	sink.OnStepStart(state.StepCompress)
 	if h.deps.PostRipIdentify {
-		h.md5Identify(md5TargetPath, disc)
+		if h.md5Identify(md5TargetPath, disc) {
+			pipelines.PersistDiscIdentity(ctx, h.deps.DiscStore, disc)
+		}
 	} else {
 		h.md5Verify(md5TargetPath, disc)
 	}
@@ -235,7 +239,7 @@ func (h *Handler) RunTranscode(ctx context.Context, result pipelines.RipResult, 
 		region = disc.Candidates[0].Region
 	}
 	rel, err := pipelines.RenderOutputPath(prof.OutputPathTemplate, pipelines.OutputFields{
-		Title: disc.Title, Year: disc.Year, Region: region,
+		Title: pipelines.OutputTitle(disc), Year: disc.Year, Region: region,
 	})
 	if err != nil {
 		sink.OnStepFailed(state.StepMove, err)
@@ -275,28 +279,31 @@ func (h *Handler) md5Verify(path string, disc *state.Disc) {
 }
 
 // md5Identify hashes the ripped track and looks it up in the Redump dat,
-// filling disc title/year/region in place on a hit. For CD consoles with no
-// pre-rip boot code this is the only metadata source.
-func (h *Handler) md5Identify(path string, disc *state.Disc) {
+// filling disc title/year/region in place on a hit; reports whether it hit.
+// For CD consoles with no pre-rip boot code this is the only metadata source.
+func (h *Handler) md5Identify(path string, disc *state.Disc) bool {
 	if h.deps.RedumpDB == nil {
 		slog.Warn("cdgame: no RedumpDB; skipping post-rip identify", "type", h.deps.DiscType)
-		return
+		return false
 	}
 	got, err := pipelines.MD5File(path)
 	if err != nil {
 		slog.Warn("cdgame: md5 hash failed", "type", h.deps.DiscType, "err", err)
-		return
+		return false
 	}
 	entry := h.deps.RedumpDB.LookupByMD5(got)
 	if entry == nil {
 		slog.Warn("cdgame: no Redump match", "type", h.deps.DiscType, "md5", got)
-		return
+		return false
 	}
 	slog.Info("cdgame: md5 identify ok", "type", h.deps.DiscType, "title", entry.Title, "md5", got)
 	disc.Title = entry.Title
 	disc.Year = entry.Year
 	disc.MetadataProvider = "Redump"
-	disc.MetadataID = entry.BootCode
+	// Public dats carry no boot codes; keep any existing id rather than blank it.
+	if entry.BootCode != "" {
+		disc.MetadataID = entry.BootCode
+	}
 	disc.Candidates = []state.Candidate{{
 		Source:     "Redump",
 		Title:      entry.Title,
@@ -304,6 +311,7 @@ func (h *Handler) md5Identify(path string, disc *state.Disc) {
 		Region:     entry.Region,
 		Confidence: 100,
 	}}
+	return true
 }
 
 // NoBootIdentifier is the pre-rip Identifier for CD consoles with no boot

@@ -372,6 +372,7 @@ func main() {
 		WorkRoot:       filepath.Join(cfg.DataPath, "work"),
 		URLsForTrigger: urlsForTrigger,
 		ShouldEject:    shouldEjectOnFinish,
+		DiscStore:      store,
 	}))
 	pipeReg.Register(xbox.New(xbox.Deps{
 		Redumper:       redumperTool,
@@ -415,6 +416,7 @@ func main() {
 			WorkRoot:        filepath.Join(cfg.DataPath, "work"),
 			URLsForTrigger:  urlsForTrigger,
 			ShouldEject:     shouldEjectOnFinish,
+			DiscStore:       store,
 		}))
 	}
 
