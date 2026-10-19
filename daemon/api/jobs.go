@@ -216,6 +216,10 @@ func (h *Handlers) DeleteJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Store.DeleteJobAndOrphans(r.Context(), id); err != nil {
+		if errors.Is(err, state.ErrJobHasActiveChild) {
+			writeError(w, http.StatusConflict, "job has a pending transcode job")
+			return
+		}
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

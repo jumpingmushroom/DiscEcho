@@ -2639,6 +2639,57 @@ const retentionOrphanDiscSQL = `
 	    )
 	  )`
 
+// jobHasChildSQL / jobHasLiveChildSQL match a jobs row (unaliased `jobs`)
+// that is the parent of a transcode child. parent_job_id is ON DELETE
+// CASCADE, so deleting such a parent would silently take the child with it.
+const (
+	jobHasChildSQL     = `EXISTS (SELECT 1 FROM jobs c WHERE c.parent_job_id = jobs.id)`
+	jobHasLiveChildSQL = `EXISTS (SELECT 1 FROM jobs c WHERE c.parent_job_id = jobs.id
+		AND c.state NOT IN ('done','failed','cancelled','interrupted'))`
+)
+
+// ErrJobHasActiveChild is returned by DeleteJobAndOrphans when the job is
+// the parent of a not-yet-finished transcode job.
+var ErrJobHasActiveChild = errors.New("state: job has an active child job")
+
+// pruneJobs deletes the jobs selected by the policy inside tx. A parent is
+// only deleted once it has no child left, so the cascade never removes a
+// row behind a bucket's back (a failed child of a done parent is judged by
+// the failed bucket) and the counts are exact. Passes repeat until nothing
+// more goes, so a parent whose child was pruned in this run goes too.
+func pruneJobs(ctx context.Context, tx *sql.Tx, p RetentionPolicy, now time.Time) (RetentionResult, error) {
+	var res RetentionResult
+	buckets := []struct {
+		states []string
+		days   int
+		count  int
+		out    *int
+	}{
+		{retentionSuccessStates, p.SuccessDays, p.SuccessCount, &res.SuccessDeleted},
+		{retentionFailedStates, p.FailedDays, p.FailedCount, &res.FailedDeleted},
+	}
+	for {
+		var pass int64
+		for _, b := range buckets {
+			where, args := retentionWhere(b.states, b.days, b.count, now)
+			if where == "" {
+				continue
+			}
+			r, err := tx.ExecContext(ctx,
+				"DELETE FROM jobs WHERE "+where+" AND NOT "+jobHasChildSQL, args...)
+			if err != nil {
+				return res, fmt.Errorf("delete jobs: %w", err)
+			}
+			n, _ := r.RowsAffected()
+			*b.out += int(n)
+			pass += n
+		}
+		if pass == 0 {
+			return res, nil
+		}
+	}
+}
+
 // PruneHistory deletes terminal jobs that exceed the policy's per-outcome
 // age/count limits, then drops the discs left orphaned (guarded). FK cascades
 // remove job_steps and log_lines. Files on disk are never touched. One tx.
@@ -2653,26 +2704,8 @@ func (s *Store) PruneHistory(ctx context.Context, p RetentionPolicy, now time.Ti
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	buckets := []struct {
-		states []string
-		days   int
-		count  int
-		out    *int
-	}{
-		{retentionSuccessStates, p.SuccessDays, p.SuccessCount, &res.SuccessDeleted},
-		{retentionFailedStates, p.FailedDays, p.FailedCount, &res.FailedDeleted},
-	}
-	for _, b := range buckets {
-		where, args := retentionWhere(b.states, b.days, b.count, now)
-		if where == "" {
-			continue
-		}
-		r, err := tx.ExecContext(ctx, "DELETE FROM jobs WHERE "+where, args...)
-		if err != nil {
-			return res, fmt.Errorf("delete jobs: %w", err)
-		}
-		n, _ := r.RowsAffected()
-		*b.out = int(n)
+	if res, err = pruneJobs(ctx, tx, p, now); err != nil {
+		return res, err
 	}
 
 	r, err := tx.ExecContext(ctx, retentionOrphanDiscSQL)
@@ -2689,31 +2722,19 @@ func (s *Store) PruneHistory(ctx context.Context, p RetentionPolicy, now time.Ti
 }
 
 // CountWouldPrune reports how many job entries each bucket would lose under
-// the policy, without deleting anything. DiscsDeleted is not computed (a
-// dry-run can't cheaply predict which discs become fully orphaned); callers
-// use the job counts for the UI preview.
+// the policy, without deleting anything: it runs the real prune in a
+// transaction and rolls it back, so the preview matches PruneHistory
+// exactly (multi-pass parent/child handling included). DiscsDeleted is not
+// computed; callers use the job counts for the UI preview.
 func (s *Store) CountWouldPrune(ctx context.Context, p RetentionPolicy, now time.Time) (RetentionResult, error) {
-	var res RetentionResult
-	buckets := []struct {
-		states []string
-		days   int
-		count  int
-		out    *int
-	}{
-		{retentionSuccessStates, p.SuccessDays, p.SuccessCount, &res.SuccessDeleted},
-		{retentionFailedStates, p.FailedDays, p.FailedCount, &res.FailedDeleted},
+	tx, err := s.db.Conn().BeginTx(ctx, nil)
+	if err != nil {
+		return RetentionResult{}, fmt.Errorf("begin: %w", err)
 	}
-	for _, b := range buckets {
-		where, args := retentionWhere(b.states, b.days, b.count, now)
-		if where == "" {
-			continue
-		}
-		var n int
-		if err := s.db.Conn().QueryRowContext(ctx,
-			"SELECT COUNT(*) FROM jobs WHERE "+where, args...).Scan(&n); err != nil {
-			return res, fmt.Errorf("count would-prune: %w", err)
-		}
-		*b.out = n
+	defer func() { _ = tx.Rollback() }()
+	res, err := pruneJobs(ctx, tx, p, now)
+	if err != nil {
+		return res, fmt.Errorf("count would-prune: %w", err)
 	}
 	return res, nil
 }
@@ -2742,6 +2763,8 @@ func (s *Store) HistoryBucketTotals(ctx context.Context) (success, failed int, e
 // rows), then drops the disc if no other job references it. Used by
 // DELETE /api/jobs/:id for single-row history pruning; callers are
 // responsible for refusing non-terminal states before invoking this.
+// Returns ErrJobHasActiveChild (deleting nothing) when the job's transcode
+// child is still pending, since the FK cascade would delete it too.
 func (s *Store) DeleteJobAndOrphans(ctx context.Context, jobID string) error {
 	tx, err := s.db.Conn().BeginTx(ctx, nil)
 	if err != nil {
@@ -2756,6 +2779,15 @@ func (s *Store) DeleteJobAndOrphans(ctx context.Context, jobID string) error {
 			return ErrNotFound
 		}
 		return fmt.Errorf("lookup disc_id: %w", err)
+	}
+
+	var live bool
+	if err := tx.QueryRowContext(ctx,
+		`SELECT `+jobHasLiveChildSQL+` FROM jobs WHERE id = ?`, jobID).Scan(&live); err != nil {
+		return fmt.Errorf("check child jobs: %w", err)
+	}
+	if live {
+		return ErrJobHasActiveChild
 	}
 
 	if _, err := tx.ExecContext(ctx,
@@ -2808,7 +2840,8 @@ func (s *Store) ClearHistory(ctx context.Context) (int, error) {
 	var deleted int
 	if err := tx.QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM jobs
-		WHERE state IN ('done','failed','cancelled','interrupted')`).Scan(&deleted); err != nil {
+		WHERE state IN ('done','failed','cancelled','interrupted')
+		  AND NOT `+jobHasLiveChildSQL).Scan(&deleted); err != nil {
 		return 0, fmt.Errorf("count finished jobs: %w", err)
 	}
 
@@ -2839,10 +2872,12 @@ func (s *Store) ClearHistory(ctx context.Context) (int, error) {
 	}
 
 	// Mop up finished jobs on discs that were KEPT (a disc with both a
-	// finished job and an active re-rip).
+	// finished job and an active re-rip). A finished rip whose transcode
+	// child is still pending stays: the FK cascade would delete the child.
 	if _, err := tx.ExecContext(ctx, `
 		DELETE FROM jobs
-		WHERE state IN ('done','failed','cancelled','interrupted')`); err != nil {
+		WHERE state IN ('done','failed','cancelled','interrupted')
+		  AND NOT `+jobHasLiveChildSQL); err != nil {
 		return 0, fmt.Errorf("delete finished jobs: %w", err)
 	}
 

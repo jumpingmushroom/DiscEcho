@@ -2,6 +2,7 @@ package state_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -263,4 +264,116 @@ func TestStore_HistoryBucketTotals(t *testing.T) {
 	if success != 2 || failed != 1 {
 		t.Fatalf("want success=2 failed=1, got success=%d failed=%d", success, failed)
 	}
+}
+
+// finishJob moves j to a terminal state and backdates finished_at.
+func finishJob(t *testing.T, s *state.Store, j *state.Job, st state.JobState, ageDays int) {
+	t.Helper()
+	if err := s.UpdateJobState(context.Background(), j.ID, st, ""); err != nil {
+		t.Fatalf("UpdateJobState: %v", err)
+	}
+	backdateJobFinishedAt(t, s, j.ID, time.Now().AddDate(0, 0, -ageDays))
+}
+
+// A done rip whose transcode child is still queued must survive pruning:
+// parent_job_id is ON DELETE CASCADE and would take the child with it.
+func TestStore_PruneHistory_KeepsParentOfQueuedChild(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	drv := newDrive(t, s, "/dev/sr0")
+	prof := newProfile(t, s, "p", state.DiscTypeAudioCD)
+	parent, disc := doneJob(t, s, drv, prof, 100)
+	child := newJobChild(t, s, prof, disc, state.JobKindTranscode, state.JobStateQueued, parent.ID)
+
+	res, err := s.PruneHistory(ctx, state.RetentionPolicy{SuccessDays: 30}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Total() != 0 {
+		t.Fatalf("want nothing pruned, got %+v", res)
+	}
+	mustExist(t, s, parent.ID)
+	mustExist(t, s, child.ID)
+}
+
+// A failed child of a done parent belongs to the failed bucket: a
+// success-only policy must not cascade-delete it, and when both buckets
+// fire each counts its own row (the parent goes in a later pass).
+func TestStore_PruneHistory_FailedChildJudgedByOwnBucket(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	drv := newDrive(t, s, "/dev/sr0")
+	prof := newProfile(t, s, "p", state.DiscTypeAudioCD)
+	parent, disc := doneJob(t, s, drv, prof, 100)
+	child := newJobChild(t, s, prof, disc, state.JobKindTranscode, state.JobStateQueued, parent.ID)
+	finishJob(t, s, child, state.JobStateFailed, 10)
+
+	res, err := s.PruneHistory(ctx, state.RetentionPolicy{SuccessDays: 30}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Total() != 0 {
+		t.Fatalf("success-only policy: want nothing pruned, got %+v", res)
+	}
+	mustExist(t, s, child.ID)
+
+	both := state.RetentionPolicy{SuccessDays: 30, FailedDays: 5}
+	would, err := s.CountWouldPrune(ctx, both, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExist(t, s, parent.ID)
+	res, err = s.PruneHistory(ctx, both, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.SuccessDeleted != 1 || res.FailedDeleted != 1 {
+		t.Fatalf("want 1/1 pruned, got %+v", res)
+	}
+	if would.SuccessDeleted != res.SuccessDeleted || would.FailedDeleted != res.FailedDeleted {
+		t.Fatalf("dry-run %+v disagrees with prune %+v", would, res)
+	}
+	mustGone(t, s, parent.ID)
+	mustGone(t, s, child.ID)
+}
+
+func TestStore_ClearHistory_KeepsParentOfQueuedChild(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	drv := newDrive(t, s, "/dev/sr0")
+	prof := newProfile(t, s, "p", state.DiscTypeAudioCD)
+	parent, disc := doneJob(t, s, drv, prof, 1)
+	child := newJobChild(t, s, prof, disc, state.JobKindTranscode, state.JobStateQueued, parent.ID)
+
+	n, err := s.ClearHistory(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("want 0 cleared, got %d", n)
+	}
+	mustExist(t, s, parent.ID)
+	mustExist(t, s, child.ID)
+}
+
+func TestStore_DeleteJobAndOrphans_RefusesParentOfQueuedChild(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	drv := newDrive(t, s, "/dev/sr0")
+	prof := newProfile(t, s, "p", state.DiscTypeAudioCD)
+	parent, disc := doneJob(t, s, drv, prof, 1)
+	child := newJobChild(t, s, prof, disc, state.JobKindTranscode, state.JobStateQueued, parent.ID)
+
+	if err := s.DeleteJobAndOrphans(ctx, parent.ID); !errors.Is(err, state.ErrJobHasActiveChild) {
+		t.Fatalf("want ErrJobHasActiveChild, got %v", err)
+	}
+	mustExist(t, s, parent.ID)
+	mustExist(t, s, child.ID)
+
+	// Once the child finishes, deleting the parent is allowed.
+	finishJob(t, s, child, state.JobStateDone, 0)
+	if err := s.DeleteJobAndOrphans(ctx, parent.ID); err != nil {
+		t.Fatalf("delete after child finished: %v", err)
+	}
+	mustGone(t, s, parent.ID)
 }

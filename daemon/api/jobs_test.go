@@ -293,6 +293,40 @@ func TestDeleteJob_RunningReturnsConflict(t *testing.T) {
 	}
 }
 
+// A done rip whose transcode child is still queued must not be deletable:
+// the parent_job_id cascade would silently delete the child.
+func TestDeleteJob_ParentWithQueuedChildReturnsConflict(t *testing.T) {
+	h := apitestServer(t)
+	drv := seedDrive(t, h)
+	prof := seedProfile(t, h)
+	disc := seedDisc(t, h, drv.ID)
+	ctx := context.Background()
+	parent := &state.Job{DiscID: disc.ID, DriveID: drv.ID, ProfileID: prof.ID}
+	if err := h.Store.CreateJob(ctx, parent); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Store.UpdateJobState(ctx, parent.ID, state.JobStateDone, ""); err != nil {
+		t.Fatal(err)
+	}
+	child := &state.Job{DiscID: disc.ID, ProfileID: prof.ID,
+		Kind: state.JobKindTranscode, ParentJobID: parent.ID}
+	if err := h.Store.CreateJob(ctx, child); err != nil {
+		t.Fatal(err)
+	}
+
+	r := chi.NewRouter()
+	r.Delete("/api/jobs/{id}", h.DeleteJob)
+	req := httptest.NewRequest(http.MethodDelete, "/api/jobs/"+parent.ID, nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusConflict {
+		t.Fatalf("status %d body=%s", w.Code, w.Body.String())
+	}
+	if _, err := h.Store.GetJob(ctx, child.ID); err != nil {
+		t.Errorf("child job should survive: %v", err)
+	}
+}
+
 func TestDeleteJob_NotFound(t *testing.T) {
 	h := apitestServer(t)
 	r := chi.NewRouter()
