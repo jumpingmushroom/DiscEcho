@@ -191,7 +191,7 @@ export const DISC_TYPE_ENGINES: Record<string, string[]> = {
   AUDIO_CD: ['whipper'],
   DVD: ['MakeMKV+HandBrake', 'MakeMKV', 'HandBrake'],
   BDMV: ['MakeMKV+HandBrake', 'MakeMKV'],
-  UHD: ['MakeMKV', 'MakeMKV+HandBrake'],
+  UHD: ['MakeMKV'],
   PSX: ['redumper+chdman'],
   PS2: ['redumper+chdman'],
   SAT: ['redumper+chdman'],

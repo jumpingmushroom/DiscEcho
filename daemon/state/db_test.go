@@ -24,8 +24,8 @@ func TestOpen_AppliesMigrationsOnFreshDB(t *testing.T) {
 	if err := row.Scan(&v); err != nil {
 		t.Fatalf("scan version: %v", err)
 	}
-	if v != 21 {
-		t.Errorf("schema_migrations max version: want 21, got %d", v)
+	if v != 22 {
+		t.Errorf("schema_migrations max version: want 22, got %d", v)
 	}
 
 	for _, tbl := range []string{
@@ -63,8 +63,8 @@ func TestOpen_IsIdempotent(t *testing.T) {
 	if err := row.Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if n != 21 {
-		t.Errorf("schema_migrations rows after second open: want 21, got %d", n)
+	if n != 22 {
+		t.Errorf("schema_migrations rows after second open: want 22, got %d", n)
 	}
 }
 
@@ -327,6 +327,66 @@ func TestMigration021_AppendsShortHashToDataTemplate(t *testing.T) {
 		if tmpl != exp {
 			t.Errorf("%s: output_path_template = %q, want %q", id, tmpl, exp)
 		}
+	}
+}
+
+// TestMigration022_FlipsUHDHandBrakeToPassthrough confirms UHD profiles on
+// the dropped MakeMKV+HandBrake engine become passthrough MakeMKV rows
+// (HandBrake-only options stripped), while other rows are untouched.
+func TestMigration022_FlipsUHDHandBrakeToPassthrough(t *testing.T) {
+	dir := t.TempDir()
+	db, err := state.Open(filepath.Join(dir, "test.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	ctx := context.Background()
+
+	rows := []struct{ id, discType, engine, codec, quality, opts string }{
+		{"uhd-hb", "UHD", "MakeMKV+HandBrake", "x265", "high",
+			`{"min_title_seconds":3600,"quality_rf":20,"encoder_preset":"slow"}`},
+		{"bd-hb", "BDMV", "MakeMKV+HandBrake", "x265", "high",
+			`{"quality_rf":20,"encoder_preset":"slow"}`},
+	}
+	for _, r := range rows {
+		if _, err := db.Conn().ExecContext(ctx, `
+			INSERT INTO profiles (id, disc_type, name, engine, format, preset,
+			                      container, video_codec, quality_preset,
+			                      hdr_pipeline, drive_policy, options_json,
+			                      output_path_template, enabled, step_count,
+			                      created_at, updated_at)
+			VALUES (?, ?, ?, ?, 'MKV', ?, 'MKV', ?, ?, 'tone-map-sdr', 'any',
+			        ?, '{{.Title}}.mkv', 1, 7,
+			        '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+			r.id, r.discType, r.id, r.engine, r.quality, r.codec, r.quality, r.opts); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	body, err := migrationBody("022_uhd_passthrough_only.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Conn().ExecContext(ctx, body); err != nil {
+		t.Fatalf("re-exec migration 022: %v", err)
+	}
+
+	type got struct{ engine, codec, quality, preset, hdr, opts string }
+	read := func(id string) got {
+		var g got
+		if err := db.Conn().QueryRowContext(ctx, `
+			SELECT engine, video_codec, quality_preset, preset, hdr_pipeline, options_json
+			FROM profiles WHERE id = ?`, id).
+			Scan(&g.engine, &g.codec, &g.quality, &g.preset, &g.hdr, &g.opts); err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	if g, want := read("uhd-hb"), (got{"MakeMKV", "copy", "", "", "passthrough", `{"min_title_seconds":3600}`}); g != want {
+		t.Errorf("uhd-hb = %+v, want %+v", g, want)
+	}
+	if g := read("bd-hb"); g.engine != "MakeMKV+HandBrake" || g.codec != "x265" {
+		t.Errorf("BDMV row must be untouched, got %+v", g)
 	}
 }
 

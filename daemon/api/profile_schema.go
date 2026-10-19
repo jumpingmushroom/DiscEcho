@@ -159,7 +159,7 @@ var DiscTypeEngines = map[state.DiscType][]string{
 	state.DiscTypeAudioCD:  {"whipper"},
 	state.DiscTypeDVD:      {"MakeMKV+HandBrake", "MakeMKV", "HandBrake"},
 	state.DiscTypeBDMV:     {"MakeMKV+HandBrake", "MakeMKV"},
-	state.DiscTypeUHD:      {"MakeMKV", "MakeMKV+HandBrake"},
+	state.DiscTypeUHD:      {"MakeMKV"},
 	state.DiscTypePSX:      {"redumper+chdman"},
 	state.DiscTypePS2:      {"redumper+chdman"},
 	state.DiscTypeSAT:      {"redumper+chdman"},
