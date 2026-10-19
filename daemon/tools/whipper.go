@@ -20,12 +20,6 @@ import (
 // the time-based ETA computation in parseWhipperLines.
 var whipperNow = time.Now
 
-// FormatLog applies fmt.Sprintf and is exposed so test sinks can format
-// log lines the same way production ones do.
-func FormatLog(format string, args ...any) string {
-	return fmt.Sprintf(format, args...)
-}
-
 // Whipper wraps the `whipper` CLI for audio CD ripping.
 type Whipper struct {
 	bin string
@@ -206,19 +200,6 @@ var (
 	// 1–3 minutes of every audio rip while whipper warms up.
 	whipperPyLogRE = regexp.MustCompile(`^(INFO|WARNING|ERROR|FATAL|CRITICAL|DEBUG):[^:]+:(.+)$`)
 )
-
-// ParseWhipperStream scans r line-by-line and emits events to sink.
-// Exposed for testing — uses an internal announce-once flag and a
-// throwaway accumulator. Returns the AccurateRip summary collected
-// from this single stream. Production calls go through
-// parseWhipperStreamShared which threads a shared flag + accumulator
-// across both stdout and stderr parsers.
-func ParseWhipperStream(r io.Reader, sink Sink) WhipperResult {
-	var announced atomic.Bool
-	acc := &whipperAccumulator{accurateRip: make(map[int]int)}
-	parseWhipperStreamShared(r, sink, &announced, acc)
-	return WhipperResult{AccurateRip: acc.snapshot()}
-}
 
 func parseWhipperStreamShared(r io.Reader, sink Sink, announced *atomic.Bool, acc *whipperAccumulator) {
 	drainAfterScan(r, func(scanner *bufio.Scanner) {

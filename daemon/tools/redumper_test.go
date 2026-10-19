@@ -151,24 +151,6 @@ func TestRedumperRip_RejectsUnknownMode(t *testing.T) {
 	}
 }
 
-func TestRedumperOutputExt_Xbox(t *testing.T) {
-	if got := tools.RedumperOutputExt("xbox"); got != ".iso" {
-		t.Fatalf("xbox: got %q, want .iso", got)
-	}
-}
-
-func TestRedumperOutputExt_DVDStillIso(t *testing.T) {
-	if got := tools.RedumperOutputExt("dvd"); got != ".iso" {
-		t.Fatalf("dvd: got %q, want .iso", got)
-	}
-}
-
-func TestRedumperOutputExt_CDStillCue(t *testing.T) {
-	if got := tools.RedumperOutputExt("cd"); got != ".cue" {
-		t.Fatalf("cd: got %q, want .cue", got)
-	}
-}
-
 func TestRedumperRip_AcceptsXboxMode(t *testing.T) {
 	r := tools.NewRedumper("")
 	// xbox is a valid mode; redumper binary won't exist in CI so we

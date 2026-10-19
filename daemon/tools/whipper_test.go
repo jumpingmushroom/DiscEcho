@@ -2,6 +2,7 @@ package tools_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -39,7 +40,7 @@ func (r *recordingSink) Log(level state.LogLevel, format string, args ...any) {
 	defer r.mu.Unlock()
 	r.events = append(r.events, recordedEvent{
 		kind: "log", level: level,
-		message: tools.FormatLog(format, args...),
+		message: fmt.Sprintf(format, args...),
 	})
 }
 func (r *recordingSink) SubStep(string) {}

@@ -11,42 +11,6 @@ import (
 	"github.com/jumpingmushroom/DiscEcho/daemon/tools"
 )
 
-func TestApprise_BuildArgs_SingleURL(t *testing.T) {
-	args := tools.BuildAppriseArgs("Job done", "Kind of Blue ripped", "music", []string{"ntfys://discecho"})
-	got := strings.Join(args, " ")
-	want := "-t Job done -b Kind of Blue ripped --tag music -- ntfys://discecho"
-	if got != want {
-		t.Errorf("args mismatch:\nwant %s\ngot  %s", want, got)
-	}
-}
-
-func TestApprise_BuildArgs_NoTag(t *testing.T) {
-	args := tools.BuildAppriseArgs("t", "b", "", []string{"ntfys://x"})
-	for _, a := range args {
-		if a == "--tag" {
-			t.Errorf("--tag should be omitted when empty")
-		}
-	}
-}
-
-func TestApprise_BuildArgs_SeparatorBeforeURLs(t *testing.T) {
-	args := tools.BuildAppriseArgs("t", "b", "", []string{"ntfys://x", "ntfys://y"})
-	// `--` must precede the first URL so apprise stops flag parsing.
-	var sepAt = -1
-	for i, a := range args {
-		if a == "--" {
-			sepAt = i
-			break
-		}
-	}
-	if sepAt < 0 {
-		t.Fatalf("missing -- separator: %v", args)
-	}
-	if sepAt != len(args)-3 {
-		t.Errorf("-- should be immediately before URLs; got %v", args)
-	}
-}
-
 func TestApprise_BuildRichArgs_MarkdownAndAttach(t *testing.T) {
 	args, err := tools.BuildAppriseRichArgs("Done", "**body**", "", []string{"ntfys://x"},
 		[]string{"https://img/poster.jpg"})

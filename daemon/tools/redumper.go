@@ -22,15 +22,6 @@ type Redumper struct {
 	bin string
 }
 
-// RedumperOutputExt returns the primary output file extension for the
-// given redumper mode: ".cue" for cd, ".iso" for dvd and xbox.
-func RedumperOutputExt(mode string) string {
-	if mode == "cd" {
-		return ".cue"
-	}
-	return ".iso"
-}
-
 const (
 	// redumperRetries is the per-sector read-retry budget. The default is
 	// 0 — any SCSI / C2 read error makes redumper refuse to split, aborting

@@ -30,7 +30,7 @@ func NewApprise(bin string) *Apprise {
 func (a *Apprise) Name() string { return "apprise" }
 
 // Run forwards args verbatim to the apprise CLI. Caller is responsible
-// for constructing args (see BuildAppriseArgs). On exec error, logs
+// for constructing args (see BuildAppriseRichArgs). On exec error, logs
 // warn and returns nil so the orchestrator's notify step still
 // succeeds.
 func (a *Apprise) Run(ctx context.Context, args []string, env map[string]string,
@@ -130,20 +130,6 @@ func firstLine(s string) string {
 		return s[:i]
 	}
 	return s
-}
-
-// BuildAppriseArgs constructs the argv for one apprise invocation.
-// title and body land in -t / -b. tag (if non-empty) goes in --tag.
-// urls follow as positional arguments after a `--` separator so a URL
-// starting with `-` cannot be parsed as a flag.
-func BuildAppriseArgs(title, body, tag string, urls []string) []string {
-	args := []string{"-t", title, "-b", body}
-	if tag != "" {
-		args = append(args, "--tag", tag)
-	}
-	args = append(args, "--")
-	args = append(args, urls...)
-	return args
 }
 
 // BuildAppriseRichArgs constructs argv for a Markdown notification with
