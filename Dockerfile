@@ -35,12 +35,11 @@ RUN CGO_ENABLED=0 go build \
     -o /out/discecho ./cmd/discecho
 
 ###############################################################################
-# Stage 3 — build MakeMKV from source
+# Stage 3 — MakeMKV (pre-built bundle from jlesage/makemkv)
 #
-# MakeMKV has no apt package and depends on heavy build-time toolchains
-# (qtbase5-dev, libgl1-mesa-dev) that we don't want shipped in the
-# runtime image. We compile it in this isolated stage and the runtime
-# stage copies only the resulting binary + shared libs.
+# MakeMKV has no apt package. This stage only names the upstream image;
+# the runtime stage copies its /opt/makemkv tree (binaries + bundled libs
+# + linker) and the musl pieces mmgplsrv needs.
 ###############################################################################
 # Pulled from jlesage/makemkv rather than built from source. Our previous
 # from-source build linked makemkvcon against Debian bookworm's libcrypto3
