@@ -164,6 +164,20 @@ describe('AwaitingDecisionCard', () => {
     expect(body.candidate_index).toBe(1);
   });
 
+  it('a picked candidate is remembered when the profile routes through the title scan', async () => {
+    profiles.set([{ ...dvdProfile, options: { show_title_picker: true } }]);
+    const { getByTestId } = render(AwaitingDecisionCard, { disc: lowConfDisc });
+    await fireEvent.click(getByTestId('candidate-row-1'));
+    await fireEvent.click(getByTestId('start-rip'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      '/api/discs/disc-low/scan',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    expect(store.scanCandidateIndex.get('disc-low')).toBe(1);
+    store.scanCandidateIndex.clear();
+  });
+
   it('a second rapid click on Start rip does not fire a second /start', async () => {
     const { getByTestId } = render(AwaitingDecisionCard, { disc: lowConfDisc });
     const btn = getByTestId('start-rip');

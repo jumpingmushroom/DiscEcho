@@ -458,9 +458,22 @@ export async function fetchEpisodes(discID: string, season: number): Promise<Epi
 // MakeMKV / HandBrake. The picker UI surfaces once the daemon
 // persists the title list to disc.metadata_json.scan and the
 // disc.changed SSE event re-renders the awaiting-decision card.
-export async function scanDisc(discID: string, profileID: string): Promise<Job> {
-  return apiPost<Job>(`/api/discs/${discID}/scan`, { profile_id: profileID });
+export async function scanDisc(
+  discID: string,
+  profileID: string,
+  candidateIndex?: number,
+): Promise<Job> {
+  const job = await apiPost<Job>(`/api/discs/${discID}/scan`, { profile_id: profileID });
+  if (candidateIndex !== undefined) scanCandidateIndex.set(discID, candidateIndex);
+  return job;
 }
+
+// scanCandidateIndex remembers which candidate the user picked before a
+// title scan, so the TitlePicker's /start promotes that candidate rather
+// than candidate 0.
+// shortcut: in-memory only, a reload falls back to 0; upgrade once /scan
+// persists the picked candidate server-side.
+export const scanCandidateIndex = new Map<string, number>();
 
 export async function cancelJob(jobID: string): Promise<void> {
   await apiPost<void>(`/api/jobs/${jobID}/cancel`);

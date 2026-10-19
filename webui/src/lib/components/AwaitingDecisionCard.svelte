@@ -205,7 +205,7 @@
       // instead of startDisc — the user wants the chance to confirm
       // titles before the rip kicks off.
       if (showsTitlePicker(profileId)) {
-        await scanDisc(liveDisc.id, profileId);
+        await scanDisc(liveDisc.id, profileId, idx);
       } else {
         await startDisc(liveDisc.id, profileId, idx);
       }
@@ -238,7 +238,7 @@
     starting = true;
     try {
       if (showsTitlePicker(profileId)) {
-        await scanDisc(liveDisc.id, profileId);
+        await scanDisc(liveDisc.id, profileId, candidateIndex);
       } else {
         await startDisc(liveDisc.id, profileId, candidateIndex);
       }
@@ -261,7 +261,7 @@
       // disc.changed SSE event arrives with metadata_json.scan
       // populated and AwaitingDecisionList swaps this card out for
       // the TitlePicker. No further action needed from this function.
-      await scanDisc(liveDisc.id, scanProfileID);
+      await scanDisc(liveDisc.id, scanProfileID, selectedCandidate ? selectedIndex : undefined);
     } catch (e) {
       scanError = (e as Error).message;
       scanning = false;

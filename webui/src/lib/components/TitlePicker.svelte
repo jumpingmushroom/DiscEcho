@@ -1,11 +1,22 @@
 <script lang="ts">
-  import { discs, jobs, profiles, startDisc, fetchEpisodes, type EpisodeInfo } from '$lib/store';
+  import {
+    discs,
+    jobs,
+    profiles,
+    startDisc,
+    fetchEpisodes,
+    scanCandidateIndex,
+    type EpisodeInfo,
+  } from '$lib/store';
   import type { Disc } from '$lib/wire';
   import { autoProfileID } from '$lib/profilePick';
   import DiscTypeBadge from './DiscTypeBadge.svelte';
   import DiscArt from './DiscArt.svelte';
 
   export let disc: Disc;
+
+  // Candidate the user picked on the awaiting-decision card before the scan.
+  const candidateIndex = scanCandidateIndex.get(disc.id) ?? 0;
 
   type TitleInfo = {
     id: number;
@@ -129,7 +140,8 @@
     .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
   $: availableProfiles = $profiles.filter((p) => p.enabled && p.disc_type === liveDisc.type);
   $: defaultProfileID =
-    latestScanJob?.profile_id || autoProfileID(liveDisc.type, $profiles, liveDisc.candidates?.[0]);
+    latestScanJob?.profile_id ||
+    autoProfileID(liveDisc.type, $profiles, liveDisc.candidates?.[candidateIndex]);
   let profileTouched = false;
   let chosenProfileID = '';
   $: if (!profileTouched && chosenProfileID !== defaultProfileID) {
@@ -153,7 +165,7 @@
     starting = true;
     errMsg = '';
     try {
-      await startDisc(liveDisc.id, chosenProfileID, 0, {
+      await startDisc(liveDisc.id, chosenProfileID, candidateIndex, {
         titleIDs: selectedIDs,
         season: isTV ? season : undefined,
         episodeMap: isTV ? episodeMap : undefined,
