@@ -421,7 +421,6 @@ func (h *Handler) createWorkDir(discID string) (string, error) {
 // Brief, drive-bound, doesn't eject.
 func (h *Handler) ScanTitles(ctx context.Context, drv *state.Drive, _ *state.Disc, _ *state.Profile, sink pipelines.EventSink) ([]pipelines.TitleInfo, error) {
 	sink.OnStepStart(state.StepIdentify)
-	defer sink.OnStepDone(state.StepIdentify, nil)
 
 	if h.deps.MakeMKVScanner == nil {
 		err := errors.New("uhd: MakeMKV not configured")
@@ -444,6 +443,7 @@ func (h *Handler) ScanTitles(ctx context.Context, drv *state.Drive, _ *state.Dis
 			SizeBytes:    t.SizeBytes,
 		})
 	}
+	sink.OnStepDone(state.StepIdentify, nil)
 	return out, nil
 }
 

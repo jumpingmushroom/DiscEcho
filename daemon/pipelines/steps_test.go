@@ -120,9 +120,11 @@ func TestRunEjectStep_ToolErrorReportedAsFailed(t *testing.T) {
 	if !sawFailed {
 		t.Errorf("want a failed event; got %+v", rec.events)
 	}
-	// Done still fires after failed — eject failure does not abort the job.
-	if rec.events[len(rec.events)-1].kind != "done" {
-		t.Errorf("want trailing done after failed; got %+v", rec.events)
+	// A trailing done would overwrite the persisted failed state.
+	for _, e := range rec.events {
+		if e.kind == "done" {
+			t.Errorf("want no done event after failure; got %+v", rec.events)
+		}
 	}
 }
 

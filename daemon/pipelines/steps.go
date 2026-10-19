@@ -30,23 +30,29 @@ type EjectDeps struct {
 // RunEjectStep emits the canonical eject step. Failure of the underlying
 // tool is reported via sink.OnStepFailed (the dashboard surfaces this)
 // but never returns an error — the bits are already in the library and
-// failing the whole job on a stuck tray would be wrong. Sink lifecycle
-// events (start, done) bracket the call.
+// failing the whole job on a stuck tray would be wrong. The step ends in
+// exactly one of done or failed; a done after failed would overwrite the
+// failure in the persisted step state.
 func RunEjectStep(ctx context.Context, sink EventSink, deps EjectDeps, drv *state.Drive) {
 	sink.OnStepStart(state.StepEject)
-	defer sink.OnStepDone(state.StepEject, nil)
-
-	if deps.Tools == nil || drv == nil || drv.DevPath == "" {
+	if err := runEject(ctx, sink, deps, drv); err != nil {
+		sink.OnLog(state.LogLevelWarn, "eject failed: %v", err)
+		sink.OnStepFailed(state.StepEject, err)
 		return
 	}
+	sink.OnStepDone(state.StepEject, nil)
+}
+
+func runEject(ctx context.Context, sink EventSink, deps EjectDeps, drv *state.Drive) error {
+	if deps.Tools == nil || drv == nil || drv.DevPath == "" {
+		return nil
+	}
 	if !ResolveShouldEject(ctx, deps.ShouldEject) {
-		return
+		return nil
 	}
 	eject, ok := deps.Tools.Get("eject")
 	if !ok {
-		return
+		return nil
 	}
-	if err := eject.Run(ctx, []string{drv.DevPath}, nil, "", NewStepSink(sink, state.StepEject)); err != nil {
-		sink.OnStepFailed(state.StepEject, err)
-	}
+	return eject.Run(ctx, []string{drv.DevPath}, nil, "", NewStepSink(sink, state.StepEject))
 }
