@@ -461,7 +461,7 @@ func main() {
 		// Re-read spool.cap_bytes on each backpressure check so a
 		// setting update from the UI takes effect without a restart.
 		CapBytesFunc: func() int64 {
-			return int64(readIntSetting(store, "spool.cap_bytes", 100*1024*1024*1024))
+			return api.SpoolCapBytes(store)
 		},
 		Tools:          toolReg,
 		URLsForTrigger: urlsForTrigger,

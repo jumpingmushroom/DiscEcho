@@ -513,7 +513,7 @@ func (h *Handlers) IdentifyDisc(w http.ResponseWriter, r *http.Request) {
 		}
 		cands, err = h.MusicBrainz.SearchByName(r.Context(), req.Query)
 
-	case isGameDisc(disc.Type):
+	case IsGameDisc(disc.Type):
 		if h.IGDB == nil || !h.IGDB.Configured() {
 			writeError(w, http.StatusServiceUnavailable, "IGDB not configured")
 			return
@@ -600,7 +600,7 @@ func (h *Handlers) fetchExtendedMetadata(ctx context.Context, disc *state.Disc, 
 			"summary":   g.Summary,
 			"platforms": g.Platforms,
 		}
-	case isGameDisc(disc.Type) && c.Source == "Redump":
+	case IsGameDisc(disc.Type) && c.Source == "Redump":
 		// Game discs build their blob from already-stored candidate data
 		// (Redump matched at identify time). No external fetch needed.
 		payload = map[string]any{
@@ -617,7 +617,9 @@ func (h *Handlers) fetchExtendedMetadata(ctx context.Context, disc *state.Disc, 
 	return string(body), nil
 }
 
-func isGameDisc(t state.DiscType) bool {
+// IsGameDisc reports whether t is a console game-disc type (manual search
+// and IGDB enrichment both key off this).
+func IsGameDisc(t state.DiscType) bool {
 	switch t {
 	case state.DiscTypePSX, state.DiscTypePS2, state.DiscTypeSAT, state.DiscTypeDC, state.DiscTypeXBOX,
 		state.DiscTypeSegaCD, state.DiscType3DO, state.DiscTypePCFX, state.DiscTypeJaguarCD,
@@ -694,7 +696,7 @@ func (h *Handlers) forceReidentify(w http.ResponseWriter, r *http.Request, disc 
 		writeError(w, http.StatusConflict, "drive has an active job")
 		return
 	}
-	claimed, err := h.Store.ClaimDriveForIdentify(ctx, drv.ID)
+	release, claimed, err := h.claimDriveForReidentify(ctx, drv.ID, disc.ID, "force-reidentify")
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -703,29 +705,7 @@ func (h *Handlers) forceReidentify(w http.ResponseWriter, r *http.Request, disc 
 		writeError(w, http.StatusConflict, "drive already identifying")
 		return
 	}
-	defer func() {
-		// CAS release scoped to `identifying`: if a rip started on this disc
-		// mid-re-identify (orchestrator flipped the drive to `ripping`), the
-		// release is a no-op and we must not announce a stale `idle`. Publish
-		// the idle transition only when we actually released the drive, so the
-		// dashboard pill returns from "Identifying…" without a reload.
-		released, uerr := h.Store.ReleaseDriveFromIdentify(context.Background(), drv.ID, state.DriveStateIdle)
-		if uerr != nil {
-			slog.Warn("force-reidentify: release drive state", "err", uerr, "drive_id", drv.ID)
-		}
-		if released && h.Broadcaster != nil {
-			h.Broadcaster.Publish(state.Event{
-				Name:    "drive.changed",
-				Payload: map[string]any{"drive_id": drv.ID, "state": "idle"},
-			})
-		}
-	}()
-	if h.Broadcaster != nil {
-		h.Broadcaster.Publish(state.Event{
-			Name:    "drive.changed",
-			Payload: map[string]any{"drive_id": drv.ID, "state": "identifying"},
-		})
-	}
+	defer release()
 
 	if h.Classifier == nil || h.Pipelines == nil {
 		writeError(w, http.StatusServiceUnavailable, "identify not configured")
@@ -768,22 +748,40 @@ func (h *Handlers) forceReidentify(w http.ResponseWriter, r *http.Request, disc 
 		disc.MetadataProvider = fresh.MetadataProvider
 		disc.MetadataID = fresh.MetadataID
 	}
-	disc.Candidates = cands
-	if err := h.Store.UpdateDiscMetadata(ctx, disc.ID, disc.Title, disc.Year, disc.MetadataProvider, disc.MetadataID); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
+	h.finishReidentify(w, ctx, disc, cands)
+}
+
+// claimDriveForReidentify CAS-claims the drive for an API-driven
+// re-identify and announces drive.changed{identifying}. On success the
+// caller must defer release, which flips the drive back to idle. The
+// release is a CAS scoped to `identifying`: if a rip started on this disc
+// mid-re-identify (orchestrator flipped the drive to `ripping`) it is a
+// no-op and we must not announce a stale `idle`; otherwise it publishes
+// idle (with current_disc_id) so the UI leaves "Identifying…" without a
+// reload.
+func (h *Handlers) claimDriveForReidentify(ctx context.Context, driveID, discID, logPrefix string) (release func(), claimed bool, err error) {
+	claimed, err = h.Store.ClaimDriveForIdentify(ctx, driveID)
+	if err != nil || !claimed {
+		return nil, claimed, err
 	}
-	if err := h.Store.UpdateDiscCandidates(ctx, disc.ID, cands); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
+	h.publishDriveChanged(map[string]any{"drive_id": driveID, "state": string(state.DriveStateIdentifying)})
+	return func() {
+		released, uerr := h.Store.ReleaseDriveFromIdentify(context.Background(), driveID, state.DriveStateIdle)
+		if uerr != nil {
+			slog.Warn(logPrefix+": release drive state", "err", uerr, "drive_id", driveID)
+		}
+		if released {
+			h.publishDriveChanged(map[string]any{
+				"drive_id": driveID, "state": string(state.DriveStateIdle), "current_disc_id": discID,
+			})
+		}
+	}, true, nil
+}
+
+func (h *Handlers) publishDriveChanged(payload map[string]any) {
 	if h.Broadcaster != nil {
-		h.Broadcaster.Publish(state.Event{
-			Name:    "disc.identified",
-			Payload: map[string]any{"disc": disc, "candidates": cands},
-		})
+		h.Broadcaster.Publish(state.Event{Name: "drive.changed", Payload: payload})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"disc": disc, "candidates": cands})
 }
 
 type setDiscTypeRequest struct {
@@ -845,64 +843,44 @@ func (h *Handlers) SetDiscType(w http.ResponseWriter, r *http.Request) {
 
 	// Type-only fallback when there's no drive to probe.
 	if disc.DriveID == "" {
-		h.finishTypeOverride(w, ctx, disc, []state.Candidate{})
+		h.finishReidentify(w, ctx, disc, []state.Candidate{})
 		return
 	}
 	drv, err := h.Store.GetDrive(ctx, disc.DriveID)
 	if err != nil {
 		slog.Warn("set-disc-type: get drive failed; keeping type only", "err", err, "drive_id", disc.DriveID)
-		h.finishTypeOverride(w, ctx, disc, []state.Candidate{})
+		h.finishReidentify(w, ctx, disc, []state.Candidate{})
 		return
 	}
 	if drv.DevPath == "" {
-		h.finishTypeOverride(w, ctx, disc, []state.Candidate{})
+		h.finishReidentify(w, ctx, disc, []state.Candidate{})
 		return
 	}
 	busy, err := h.Store.HasActiveJobOnDrive(ctx, drv.ID)
 	if err != nil {
 		slog.Warn("set-disc-type: active-job check failed; keeping type only", "err", err, "drive_id", drv.ID)
-		h.finishTypeOverride(w, ctx, disc, []state.Candidate{})
+		h.finishReidentify(w, ctx, disc, []state.Candidate{})
 		return
 	}
 	if busy {
-		h.finishTypeOverride(w, ctx, disc, []state.Candidate{})
+		h.finishReidentify(w, ctx, disc, []state.Candidate{})
 		return
 	}
-	claimed, err := h.Store.ClaimDriveForIdentify(ctx, drv.ID)
+	release, claimed, err := h.claimDriveForReidentify(ctx, drv.ID, disc.ID, "set-disc-type")
 	if err != nil {
 		slog.Warn("set-disc-type: claim failed; keeping type only", "err", err, "drive_id", drv.ID)
-		h.finishTypeOverride(w, ctx, disc, []state.Candidate{})
+		h.finishReidentify(w, ctx, disc, []state.Candidate{})
 		return
 	}
 	if !claimed {
-		h.finishTypeOverride(w, ctx, disc, []state.Candidate{})
+		h.finishReidentify(w, ctx, disc, []state.Candidate{})
 		return
 	}
-	defer func() {
-		// CAS release scoped to `identifying` (see forceReidentify): don't
-		// stomp a rip that started mid-re-identify, and publish idle only when
-		// the release actually moved the row so the UI leaves "Identifying…".
-		released, uerr := h.Store.ReleaseDriveFromIdentify(context.Background(), drv.ID, state.DriveStateIdle)
-		if uerr != nil {
-			slog.Warn("set-disc-type: release drive state", "err", uerr, "drive_id", drv.ID)
-		}
-		if released && h.Broadcaster != nil {
-			h.Broadcaster.Publish(state.Event{
-				Name:    "drive.changed",
-				Payload: map[string]any{"drive_id": drv.ID, "state": "idle"},
-			})
-		}
-	}()
-	if h.Broadcaster != nil {
-		h.Broadcaster.Publish(state.Event{
-			Name:    "drive.changed",
-			Payload: map[string]any{"drive_id": drv.ID, "state": "identifying"},
-		})
-	}
+	defer release()
 
 	handler, ok := h.Pipelines.Get(target)
 	if !ok {
-		h.finishTypeOverride(w, ctx, disc, []state.Candidate{})
+		h.finishReidentify(w, ctx, disc, []state.Candidate{})
 		return
 	}
 	fresh, cands, ierr := handler.Identify(ctx, drv)
@@ -913,7 +891,7 @@ func (h *Handlers) SetDiscType(w http.ResponseWriter, r *http.Request) {
 		}
 	case ierr != nil:
 		slog.Warn("set-disc-type: identify failed; keeping type only", "err", ierr, "type", target)
-		h.finishTypeOverride(w, ctx, disc, []state.Candidate{})
+		h.finishReidentify(w, ctx, disc, []state.Candidate{})
 		return
 	}
 	if fresh != nil {
@@ -925,12 +903,12 @@ func (h *Handlers) SetDiscType(w http.ResponseWriter, r *http.Request) {
 	if cands == nil {
 		cands = []state.Candidate{}
 	}
-	h.finishTypeOverride(w, ctx, disc, cands)
+	h.finishReidentify(w, ctx, disc, cands)
 }
 
-// finishTypeOverride persists metadata + candidates, publishes
+// finishReidentify persists metadata + candidates, publishes
 // disc.identified, and writes the JSON response. disc.Type is already saved.
-func (h *Handlers) finishTypeOverride(w http.ResponseWriter, ctx context.Context, disc *state.Disc, cands []state.Candidate) {
+func (h *Handlers) finishReidentify(w http.ResponseWriter, ctx context.Context, disc *state.Disc, cands []state.Candidate) {
 	disc.Candidates = cands
 	if err := h.Store.UpdateDiscMetadata(ctx, disc.ID, disc.Title, disc.Year, disc.MetadataProvider, disc.MetadataID); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())

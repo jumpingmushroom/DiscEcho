@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/jumpingmushroom/DiscEcho/daemon/api"
 	"github.com/jumpingmushroom/DiscEcho/daemon/identify"
 	"github.com/jumpingmushroom/DiscEcho/daemon/state"
 )
@@ -18,19 +19,6 @@ const igdbMinSimilarity = 0.6
 // igdbEnrichTimeout bounds the background enrichment round-trip (Twitch OAuth
 // + IGDB search + details).
 const igdbEnrichTimeout = 15 * time.Second
-
-// gameDiscForIGDB reports whether the disc type is a game type IGDB enriches.
-func gameDiscForIGDB(t state.DiscType) bool {
-	switch t {
-	case state.DiscTypePSX, state.DiscTypePS2, state.DiscTypeSAT, state.DiscTypeDC, state.DiscTypeXBOX,
-		state.DiscTypeSegaCD, state.DiscType3DO, state.DiscTypePCFX, state.DiscTypeJaguarCD,
-		state.DiscTypeCDi, state.DiscTypePCECD, state.DiscTypeNeoCD,
-		state.DiscTypeCD32, state.DiscTypeFMTowns, state.DiscTypePippin:
-		return true
-	default:
-		return false
-	}
-}
 
 // bestIGDBMatch returns the candidate whose title is most similar to the
 // identified title, but only when it clears igdbMinSimilarity. ok=false means
@@ -99,7 +87,7 @@ func mergeGameMetadata(existingJSON string, d *identify.IGDBGameDetails) (string
 // dat/bootcode metadata. Never touches identity (metadata_id/title/candidates);
 // it re-reads and merges metadata_json so a concurrent Start isn't stomped.
 func (df *discFlow) enrichGameDiscFromIGDB(discID string, dt state.DiscType, title string) {
-	if df.igdb == nil || !df.igdb.Configured() || title == "" || !gameDiscForIGDB(dt) {
+	if df.igdb == nil || !df.igdb.Configured() || title == "" || !api.IsGameDisc(dt) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), igdbEnrichTimeout)

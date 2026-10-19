@@ -121,11 +121,7 @@ func (h *Handlers) libraryFSBytes(ctx context.Context) (used, total, available i
 		if err := syscall.Statfs(root, &stat); err != nil {
 			continue
 		}
-		// Dedupe by Type+Bsize+Blocks — Fsid struct layout varies across
-		// libc / kernels and isn't portable to access. The composite key
-		// uniquely identifies a mounted filesystem in practice for the
-		// homelab scale we care about (≤5 distinct mounts).
-		key := uint64(stat.Type)<<48 | uint64(stat.Bsize)<<16 | uint64(stat.Blocks)
+		key := statfsKey(&stat)
 		if seen[key] {
 			continue
 		}

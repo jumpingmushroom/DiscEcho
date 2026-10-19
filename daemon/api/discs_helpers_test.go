@@ -20,8 +20,8 @@ func TestIsGameDisc_NewTypes(t *testing.T) {
 		state.DiscTypePippin,
 	}
 	for _, dt := range newTypes {
-		if !isGameDisc(dt) {
-			t.Errorf("isGameDisc(%q) = false, want true", dt)
+		if !IsGameDisc(dt) {
+			t.Errorf("IsGameDisc(%q) = false, want true", dt)
 		}
 	}
 }
@@ -36,8 +36,8 @@ func TestIsGameDisc_NonGameTypes(t *testing.T) {
 		state.DiscTypeData,
 	}
 	for _, dt := range nonGame {
-		if isGameDisc(dt) {
-			t.Errorf("isGameDisc(%q) = true, want false", dt)
+		if IsGameDisc(dt) {
+			t.Errorf("IsGameDisc(%q) = true, want false", dt)
 		}
 	}
 }

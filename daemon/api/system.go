@@ -432,10 +432,18 @@ func readUptime(path string) (int64, bool) {
 	return int64(f), true
 }
 
+// statfsKey identifies the mounted filesystem behind a Statfs result so
+// several configured paths on one mount are counted once. Composite of
+// Type+Bsize+Blocks because Fsid struct layout varies across libc /
+// kernels and isn't portable to access; unique in practice at homelab
+// scale (a handful of distinct mounts).
+func statfsKey(st *syscall.Statfs_t) uint64 {
+	return uint64(st.Type)<<48 | uint64(st.Bsize)<<16 | uint64(st.Blocks)
+}
+
 // statDiskWithKey returns the DiskInfo and a filesystem-identity key
-// usable to dedupe several configured paths that resolve to the same
-// underlying mount. Same Type+Bsize+Blocks composite as
-// libraryFSBytes uses — Fsid layout isn't portable.
+// (statfsKey) usable to dedupe several configured paths that resolve to
+// the same underlying mount.
 func statDiskWithKey(path string) (DiskInfo, uint64, bool) {
 	if _, err := os.Stat(path); err != nil {
 		return DiskInfo{}, 0, false
@@ -451,7 +459,7 @@ func statDiskWithKey(path string) (DiskInfo, uint64, bool) {
 	if total > avail {
 		used = total - avail
 	}
-	key := uint64(st.Type)<<48 | uint64(st.Bsize)<<16 | uint64(st.Blocks)
+	key := statfsKey(&st)
 	return DiskInfo{
 		Path:           path,
 		TotalBytes:     total,
@@ -497,7 +505,7 @@ func (h *Handlers) GetSystemSpool(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, SpoolInfo{})
 		return
 	}
-	cap := spoolCapBytes(h.Store)
+	cap := SpoolCapBytes(h.Store)
 	usage, err := h.Spool.UsageBytes(r.Context())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -510,11 +518,11 @@ func (h *Handlers) GetSystemSpool(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// spoolCapBytes reads spool.cap_bytes from the settings table. Missing
+// SpoolCapBytes reads spool.cap_bytes from the settings table. Missing
 // row or unparseable value falls back to the migration default
 // (100 GiB). Shared with the orchestrator's CapBytesFunc closure in
 // main.go so the same default lives in one logical place.
-func spoolCapBytes(store *state.Store) int64 {
+func SpoolCapBytes(store *state.Store) int64 {
 	const def int64 = 100 * 1024 * 1024 * 1024
 	if store == nil {
 		return def
