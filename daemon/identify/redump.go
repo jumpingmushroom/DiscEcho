@@ -89,10 +89,11 @@ func LoadRedumpDB(path string) (*RedumpDB, error) {
 		}
 		entry.MD5 = primary.MD5
 		entry.BootCode = parseBootCodeFromROMName(primary.Name)
-		if entry.BootCode == "" {
-			continue
+		// Public dats carry no [CODE] brackets; MD5 must still be indexed
+		// so post-rip identify works.
+		if entry.BootCode != "" {
+			db.byBootCode[entry.BootCode] = entry
 		}
-		db.byBootCode[entry.BootCode] = entry
 		if entry.MD5 != "" {
 			db.byMD5[entry.MD5] = entry
 		}

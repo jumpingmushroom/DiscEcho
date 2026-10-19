@@ -96,6 +96,29 @@ func TestLoadRedumpDB_LookupByMD5_RoundTrip(t *testing.T) {
 	}
 }
 
+// Public Redump dats have no [CODE] in ROM names; the MD5 index must
+// still be populated so post-rip identify can match.
+func TestLoadRedumpDB_BracketlessROMNamesIndexMD5(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "public.dat")
+	writeDat(t, path, []datEntry{
+		{name: "Sonic CD (USA)", roms: []datROM{
+			{name: "Sonic CD (USA) (Track 01).bin", md5: "0123456789abcdef0123456789abcdef"},
+			{name: "Sonic CD (USA).cue", md5: "fedcba9876543210fedcba9876543210"},
+		}},
+	})
+	db, err := identify.LoadRedumpDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := db.LookupByMD5("0123456789abcdef0123456789abcdef")
+	if got == nil {
+		t.Fatal("MD5 lookup miss for bracket-less ROM name")
+	}
+	if got.Title != "Sonic CD" || got.BootCode != "" {
+		t.Errorf("got %+v, want Title=Sonic CD, empty BootCode", got)
+	}
+}
+
 func TestLoadRedumpDB_MalformedXML(t *testing.T) {
 	tmp := t.TempDir()
 	bad := filepath.Join(tmp, "bad.dat")
