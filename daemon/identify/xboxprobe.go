@@ -5,11 +5,9 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 )
 
-// ErrNotXbox is returned when default.xbe is missing or has no XBEH magic.
+// ErrNotXbox is returned when the XBE blob has no XBEH magic.
 var ErrNotXbox = errors.New("identify: not an Xbox disc")
 
 // XboxInfo is the subset of XBE certificate data the daemon consults.
@@ -45,20 +43,6 @@ func ProbeXBE(data []byte) (*XboxInfo, error) {
 		TitleID: titleID,
 		Region:  xboxRegionString(regions),
 	}, nil
-}
-
-// ProbeXbox reads <mountPoint>/default.xbe and parses the XBE header
-// + certificate for title ID and allowed-region bitfield.
-func ProbeXbox(mountPoint string) (*XboxInfo, error) {
-	path := filepath.Join(mountPoint, "default.xbe")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, ErrNotXbox
-		}
-		return nil, fmt.Errorf("read default.xbe: %w", err)
-	}
-	return ProbeXBE(data)
 }
 
 func xboxRegionString(flags uint32) string {

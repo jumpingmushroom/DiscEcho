@@ -217,17 +217,6 @@ type SaturnProber interface {
 	Probe(ctx context.Context, devPath string) (*SaturnInfo, error)
 }
 
-// XboxProber probes a mounted Xbox disc for the XBE certificate.
-type XboxProber interface {
-	Probe(ctx context.Context, mountPoint string) (*XboxInfo, error)
-}
-
-// DCProber probes a CD device's TOC for the multi-session layout that
-// indicates a Dreamcast GD-ROM.
-type DCProber interface {
-	Probe(ctx context.Context, devPath string) (bool, error)
-}
-
 // CDGameProber detects CD-based consoles (Sega CD, 3DO, PC-FX, Jaguar, CD-i)
 // by reading the data-track magic signature / ISO9660 PVD. Returns ("", false)
 // when none match — the disc then falls through to DATA.
@@ -238,16 +227,15 @@ type CDGameProber interface {
 // ClassifierConfig configures NewClassifier. FSProber, BDProber, and
 // SystemCNFProber are optional dependencies — when nil, the classifier
 // defaults to using NewFSProber / NewBDProber / NewSystemCNFProber with
-// default binaries. SaturnProber, XboxProber, DCProber, and CDGameProber
-// are optional; when nil those branches are skipped.
+// default binaries. SaturnProber and CDGameProber are optional; when nil
+// those branches are skipped. Dreamcast and Xbox have no auto-detect and
+// are reached via the manual disc-type override.
 type ClassifierConfig struct {
 	CDInfoBin       string          // default "cd-info"
 	FSProber        FSProber        // default NewFSProber({}) — distinguishes DVD/BDMV/DATA
 	BDProber        BDProber        // default NewBDProber({}) — distinguishes BDMV vs UHD
 	SystemCNFProber SystemCNFProber // default NewSystemCNFProber("") — distinguishes PSX vs PS2
 	SaturnProber    SaturnProber    // optional — detects Sega Saturn via IP.BIN
-	XboxProber      XboxProber      // optional — detects Xbox via default.xbe
-	DCProber        DCProber        // optional — detects Dreamcast via GD-ROM TOC heuristic
 	CDGameProber    CDGameProber    // optional — detects CD consoles via data-track magic
 
 	// CDInfoBackoff overrides the per-attempt wait schedule between
@@ -280,8 +268,6 @@ func NewClassifier(c ClassifierConfig) Classifier {
 		bd:        c.BDProber,
 		sysCNF:    c.SystemCNFProber,
 		saturn:    c.SaturnProber,
-		xbox:      c.XboxProber,
-		dc:        c.DCProber,
 		cdGame:    c.CDGameProber,
 		runner:    defaultCDInfoRunner,
 		backoff:   backoff,
@@ -294,8 +280,6 @@ type multiProbeClassifier struct {
 	bd        BDProber
 	sysCNF    SystemCNFProber
 	saturn    SaturnProber
-	xbox      XboxProber
-	dc        DCProber
 	cdGame    CDGameProber
 	runner    cdInfoRunner
 	backoff   []time.Duration
@@ -333,7 +317,7 @@ func (c *multiProbeClassifier) Classify(ctx context.Context, devPath string) (st
 		// permanently mis-labelled. See retryingSystemCNFProber.
 		sysCNF = &retryingSystemCNFProber{inner: c.sysCNF, backoff: c.backoff}
 	}
-	return RefineDiscType(ctx, base, fs, c.bd, sysCNF, c.saturn, c.xbox, c.dc, c.cdGame, devPath), nil
+	return RefineDiscType(ctx, base, fs, c.bd, sysCNF, c.saturn, c.cdGame, devPath), nil
 }
 
 func (c *multiProbeClassifier) runCDInfo(ctx context.Context, devPath string) ([]byte, error) {
@@ -484,8 +468,8 @@ func ClassifyFromCDInfo(s string) (state.DiscType, error) {
 
 // RefineDiscType upgrades a cd-info-level disc type using filesystem
 // listing, bd_info (Blu-ray AACS2 detection), SYSTEM.CNF (PSX/PS2
-// discrimination), and dedicated probers for Xbox, Saturn, Dreamcast, and
-// CD-based consoles. AUDIO_CD short-circuits.
+// discrimination), and raw-sector probers for Saturn and CD-based
+// consoles. AUDIO_CD short-circuits.
 //
 // Decision tree:
 //   - AUDIO_CD → AUDIO_CD (passthrough)
@@ -498,14 +482,12 @@ func ClassifyFromCDInfo(s string) (state.DiscType, error) {
 //     SYSTEM.CNF readable + IsPS2 → PS2
 //     SYSTEM.CNF readable + !IsPS2 → PSX
 //     SYSTEM.CNF unreadable → DATA
-//   - DATA + /default.xbe + xbox probe ok → XBOX
 //   - saturn probe ok (raw sector 0) → SAT
-//   - dc probe ok (TOC heuristic) → DC
 //   - cdGame probe ok (data-track magic) → SegaCD / 3DO / PC-FX / Jaguar / CD-i
 //   - else → DATA
 //
 // Probes that error are logged and treated as a negative result.
-func RefineDiscType(ctx context.Context, base state.DiscType, fs FSProber, bd BDProber, sysCNF SystemCNFProber, saturn SaturnProber, xbox XboxProber, dc DCProber, cdGame CDGameProber, devPath string) state.DiscType {
+func RefineDiscType(ctx context.Context, base state.DiscType, fs FSProber, bd BDProber, sysCNF SystemCNFProber, saturn SaturnProber, cdGame CDGameProber, devPath string) state.DiscType {
 	if base == state.DiscTypeAudioCD {
 		return state.DiscTypeAudioCD
 	}
@@ -566,17 +548,6 @@ func RefineDiscType(ctx context.Context, base state.DiscType, fs FSProber, bd BD
 		}
 		return state.DiscTypePSX
 	}
-	// Xbox: /default.xbe at root signals a candidate; XBE probe confirms.
-	if hasPath(files, "/default.xbe") && xbox != nil {
-		info, err := xbox.Probe(ctx, devPath)
-		if err != nil {
-			if !errors.Is(err, ErrNotXbox) {
-				slog.Warn("classify: xbox probe failed", "dev", devPath, "err", err)
-			}
-		} else if info != nil {
-			return state.DiscTypeXBOX
-		}
-	}
 	// Saturn: probe raw sector 0 regardless of fs listing; Saturn discs
 	// often have no ISO9660 filesystem so files may be empty.
 	if saturn != nil {
@@ -589,19 +560,10 @@ func RefineDiscType(ctx context.Context, base state.DiscType, fs FSProber, bd BD
 			return state.DiscTypeSAT
 		}
 	}
-	// Dreamcast: multi-session TOC heuristic (GD-ROM HD area at LBA ≥ 45000).
-	if dc != nil {
-		ok, err := dc.Probe(ctx, devPath)
-		if err != nil {
-			slog.Warn("classify: dc probe failed", "dev", devPath, "err", err)
-		} else if ok {
-			return state.DiscTypeDC
-		}
-	}
 	// CD-game magic prober: covers Sega CD, 3DO, PC-FX, Jaguar CD, and CD-i
 	// by reading the data-track magic signature / ISO9660 PVD. Runs after
-	// Saturn and Dreamcast so those dedicated probers take precedence on
-	// discs where signatures could overlap.
+	// Saturn so the dedicated prober takes precedence on discs where
+	// signatures could overlap.
 	if cdGame != nil {
 		if dt, ok := cdGame.Probe(ctx, devPath); ok {
 			slog.Info("classify: cd-game prober matched", "dev", devPath, "type", dt)

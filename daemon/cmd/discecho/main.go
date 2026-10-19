@@ -121,6 +121,7 @@ func main() {
 		FSProber:        identify.NewFSProber(identify.FSProberConfig{IsoInfoBin: cfg.IsoInfoBin}),
 		BDProber:        identify.NewBDProber(identify.BDProberConfig{BDInfoBin: cfg.BDInfoBin}),
 		SystemCNFProber: sysCNFProber,
+		SaturnProber:    identify.NewDevSaturnProber(),
 		CDGameProber:    identify.NewDevCDGameProber(),
 	})
 

@@ -29,10 +29,13 @@ func writeXBE(t *testing.T, dir string, baseAddr uint32, certVA uint32, titleID 
 	return path
 }
 
-func TestProbeXbox_OK(t *testing.T) {
-	dir := t.TempDir()
-	writeXBE(t, dir, 0x10000, 0x10180, 0x4D530002, 0x07) // all three regions
-	info, err := ProbeXbox(dir)
+func TestProbeXBE_AllRegions(t *testing.T) {
+	path := writeXBE(t, t.TempDir(), 0x10000, 0x10180, 0x4D530002, 0x07) // all three regions
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	info, err := ProbeXBE(data)
 	if err != nil {
 		t.Fatalf("err: %v", err)
 	}
@@ -41,37 +44,6 @@ func TestProbeXbox_OK(t *testing.T) {
 	}
 	if info.Region != "World" {
 		t.Fatalf("region: got %q", info.Region)
-	}
-}
-
-func TestProbeXbox_USAOnly(t *testing.T) {
-	dir := t.TempDir()
-	writeXBE(t, dir, 0x10000, 0x10180, 0xDEADBEEF, 0x01)
-	info, err := ProbeXbox(dir)
-	if err != nil {
-		t.Fatalf("err: %v", err)
-	}
-	if info.Region != "USA" {
-		t.Fatalf("region: got %q", info.Region)
-	}
-}
-
-func TestProbeXbox_NoFile(t *testing.T) {
-	dir := t.TempDir()
-	_, err := ProbeXbox(dir)
-	if !errors.Is(err, ErrNotXbox) {
-		t.Fatalf("expected ErrNotXbox, got %v", err)
-	}
-}
-
-func TestProbeXbox_BadMagic(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "default.xbe"), []byte("nope"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	_, err := ProbeXbox(dir)
-	if !errors.Is(err, ErrNotXbox) {
-		t.Fatalf("expected ErrNotXbox, got %v", err)
 	}
 }
 
