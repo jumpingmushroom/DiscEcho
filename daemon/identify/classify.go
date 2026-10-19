@@ -496,8 +496,10 @@ func RefineDiscType(ctx context.Context, base state.DiscType, fs FSProber, bd BD
 	}
 	files, err := fs.List(ctx, devPath)
 	if err != nil {
-		slog.Warn("classify: fs probe failed", "dev", devPath, "err", err)
-		return base
+		// No readable ISO9660 FS (3DO, some Saturn masters) is expected for
+		// several consoles; the raw-sector probes below still apply.
+		slog.Warn("classify: fs probe failed; trying raw-sector probes", "dev", devPath, "err", err)
+		files = nil
 	}
 	if hasPath(files, "/VIDEO_TS") {
 		return state.DiscTypeDVD

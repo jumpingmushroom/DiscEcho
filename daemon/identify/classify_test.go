@@ -68,10 +68,13 @@ func TestClassify_EmptyCDInfo(t *testing.T) {
 }
 
 // fakeFSProber returns a fixed file list.
-type fakeFSProber struct{ files []string }
+type fakeFSProber struct {
+	files []string
+	err   error
+}
 
 func (f *fakeFSProber) List(_ context.Context, _ string) ([]string, error) {
-	return f.files, nil
+	return f.files, f.err
 }
 
 // fakeBDProber returns a fixed BDInfo.
@@ -283,6 +286,24 @@ func TestRefineDiscType_Saturn(t *testing.T) {
 	)
 	if got != state.DiscTypeSAT {
 		t.Fatalf("got %q, want SAT", got)
+	}
+}
+
+// TestRefineDiscType_FSErrorStillRunsRawProbes covers discs with no ISO9660
+// filesystem (isoinfo fails): the raw-sector probes must still run.
+func TestRefineDiscType_FSErrorStillRunsRawProbes(t *testing.T) {
+	got := identify.RefineDiscType(
+		context.Background(),
+		state.DiscTypeData,
+		&fakeFSProber{err: errors.New("isoinfo: no ISO9660 volume")},
+		&fakeBDProber{},
+		nil,
+		&fakeSaturnProber{err: identify.ErrNotSaturn},
+		&fakeCDGameProber{dt: state.DiscType3DO, ok: true},
+		"/dev/sr0",
+	)
+	if got != state.DiscType3DO {
+		t.Fatalf("got %q, want 3DO", got)
 	}
 }
 
