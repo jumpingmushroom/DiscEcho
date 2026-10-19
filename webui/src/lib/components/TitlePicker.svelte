@@ -1,6 +1,7 @@
 <script lang="ts">
   import { discs, jobs, profiles, startDisc, fetchEpisodes, type EpisodeInfo } from '$lib/store';
   import type { Disc } from '$lib/wire';
+  import { autoProfileID } from '$lib/profilePick';
   import DiscTypeBadge from './DiscTypeBadge.svelte';
   import DiscArt from './DiscArt.svelte';
 
@@ -123,21 +124,12 @@
   // scan job for this disc (so the user's per-rip pick from the
   // awaiting-decision card carries through), else fall back to the
   // auto-pick-by-name heuristic.
-  function autoProfileID(d: Disc, pros: typeof $profiles): string {
-    const enabled = pros.filter((p) => p.enabled);
-    if (d.type === 'DVD') {
-      const top = d.candidates?.[0];
-      const wantName = top?.media_type === 'tv' ? 'DVD-Series' : 'DVD-Movie';
-      return enabled.find((p) => p.disc_type === 'DVD' && p.name === wantName)?.id ?? '';
-    }
-    return enabled.find((p) => p.disc_type === d.type)?.id ?? '';
-  }
-
   $: latestScanJob = $jobs
     .filter((j) => j.disc_id === liveDisc.id && j.kind === 'scan')
     .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
   $: availableProfiles = $profiles.filter((p) => p.enabled && p.disc_type === liveDisc.type);
-  $: defaultProfileID = latestScanJob?.profile_id || autoProfileID(liveDisc, $profiles);
+  $: defaultProfileID =
+    latestScanJob?.profile_id || autoProfileID(liveDisc.type, $profiles, liveDisc.candidates?.[0]);
   let profileTouched = false;
   let chosenProfileID = '';
   $: if (!profileTouched && chosenProfileID !== defaultProfileID) {

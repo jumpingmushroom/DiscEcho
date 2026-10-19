@@ -13,11 +13,32 @@
     bootCodeCounts,
     setDiscType,
   } from '$lib/store';
-  import type { Disc, Candidate } from '$lib/wire';
+  import type { Disc } from '$lib/wire';
+  import { autoProfileID } from '$lib/profilePick';
   import DiscTypeBadge from './DiscTypeBadge.svelte';
   import DiscArt from './DiscArt.svelte';
 
   export let disc: Disc;
+
+  // Game-disc types, in override-dropdown order. Single source for both
+  // isGameDisc and the "Wrong type?" options below.
+  const GAME_TYPES: { value: string; label: string }[] = [
+    { value: 'PSX', label: 'PlayStation' },
+    { value: 'PS2', label: 'PlayStation 2' },
+    { value: 'SAT', label: 'Sega Saturn' },
+    { value: 'DC', label: 'Dreamcast' },
+    { value: 'XBOX', label: 'Xbox' },
+    { value: 'SEGACD', label: 'Sega CD' },
+    { value: '3DO', label: '3DO' },
+    { value: 'PCFX', label: 'PC-FX' },
+    { value: 'JAGCD', label: 'Atari Jaguar CD' },
+    { value: 'CDI', label: 'Philips CD-i' },
+    { value: 'PCECD', label: 'PC Engine CD' },
+    { value: 'NEOCD', label: 'Neo Geo CD' },
+    { value: 'CD32', label: 'Amiga CD32' },
+    { value: 'FMTOWNS', label: 'FM Towns' },
+    { value: 'PIPPIN', label: 'Bandai Pippin' },
+  ];
 
   const COUNTDOWN_SEC = 8;
   const AUTO_CONFIRM_MIN_CONFIDENCE = 50;
@@ -38,23 +59,7 @@
   $: candidates = liveDisc.candidates ?? [];
   $: topConfidence = candidates[0]?.confidence ?? 0;
   $: selectedCandidate = candidates[selectedIndex] ?? candidates[0];
-  $: isGameDisc = [
-    'PSX',
-    'PS2',
-    'SAT',
-    'DC',
-    'XBOX',
-    'SEGACD',
-    '3DO',
-    'PCFX',
-    'JAGCD',
-    'CDI',
-    'PCECD',
-    'NEOCD',
-    'CD32',
-    'FMTOWNS',
-    'PIPPIN',
-  ].includes(liveDisc.type);
+  $: isGameDisc = GAME_TYPES.some((t) => t.value === liveDisc.type);
   // BDMV/UHD/DVD are the only disc types whose handlers implement
   // TitleScanner. Hide the Pick titles… affordance for everything else
   // so audio CDs / game discs / DATA discs don't show a button that
@@ -67,7 +72,7 @@
   // today's auto-pick by name; user override is sticky for the
   // remainder of the card's lifetime via profileTouched.
   $: availableProfiles = $profiles.filter((p) => p.enabled && p.disc_type === liveDisc.type);
-  $: defaultProfileID = pickerProfileID(liveDisc, $profiles, candidates[0]);
+  $: defaultProfileID = autoProfileID(liveDisc.type, $profiles, candidates[0]);
   let profileTouched = false;
   let chosenProfileID = '';
   $: if (!profileTouched && chosenProfileID !== defaultProfileID) {
@@ -77,15 +82,6 @@
   // Mirrors the chosen profile when there's a non-empty selection so
   // the picker UI later inherits the same choice via the scan job row.
   $: scanProfileID = chosenProfileID || defaultProfileID;
-
-  function pickerProfileID(d: typeof liveDisc, pros: typeof $profiles, top?: Candidate): string {
-    const enabled = pros.filter((p) => p.enabled);
-    if (d.type === 'DVD') {
-      const wantName = top?.media_type === 'tv' ? 'DVD-Series' : 'DVD-Movie';
-      return enabled.find((p) => p.disc_type === 'DVD' && p.name === wantName)?.id ?? '';
-    }
-    return enabled.find((p) => p.disc_type === d.type)?.id ?? '';
-  }
 
   function onProfileChange(e: Event): void {
     const v = (e.target as HTMLSelectElement).value;
@@ -148,18 +144,6 @@
     !priorFailedRip &&
     (topConfidence >= AUTO_CONFIRM_MIN_CONFIDENCE || liveDisc.type === 'DATA');
 
-  function profileForCandidate(c: Candidate): string {
-    const enabled = $profiles.filter((p) => p.enabled);
-    if (liveDisc.type === 'AUDIO_CD') {
-      return enabled.find((p) => p.disc_type === 'AUDIO_CD')?.id ?? '';
-    }
-    if (liveDisc.type === 'DVD') {
-      const wantName = c.media_type === 'tv' ? 'DVD-Series' : 'DVD-Movie';
-      return enabled.find((p) => p.disc_type === 'DVD' && p.name === wantName)?.id ?? '';
-    }
-    return enabled.find((p) => p.disc_type === liveDisc.type)?.id ?? '';
-  }
-
   function dataProfileID(): string {
     return $profiles.find((p) => p.disc_type === 'DATA' && p.enabled)?.id ?? '';
   }
@@ -208,9 +192,12 @@
     const c = candidates[idx];
     if (!c) return;
     // User's per-rip dropdown pick wins over the auto-pick-by-name
-    // (profileForCandidate). When untouched, chosenProfileID tracks
+    // (autoProfileID). When untouched, chosenProfileID tracks
     // the default so movie/series resolution still works.
-    const profileId = profileTouched && chosenProfileID ? chosenProfileID : profileForCandidate(c);
+    const profileId =
+      profileTouched && chosenProfileID
+        ? chosenProfileID
+        : autoProfileID(liveDisc.type, $profiles, c);
     if (!profileId) return;
     starting = true;
     try {
@@ -241,7 +228,10 @@
     } else {
       const c = candidates[selectedIndex] ?? candidates[0];
       if (!c) return;
-      profileId = profileTouched && chosenProfileID ? chosenProfileID : profileForCandidate(c);
+      profileId =
+        profileTouched && chosenProfileID
+          ? chosenProfileID
+          : autoProfileID(liveDisc.type, $profiles, c);
       candidateIndex = candidates[selectedIndex] ? selectedIndex : 0;
     }
     if (!profileId) return;
@@ -350,21 +340,7 @@
 
   const OVERRIDE_TYPES: { value: string; label: string }[] = [
     { value: 'DATA', label: 'Data disc' },
-    { value: 'PSX', label: 'PlayStation' },
-    { value: 'PS2', label: 'PlayStation 2' },
-    { value: 'SAT', label: 'Sega Saturn' },
-    { value: 'DC', label: 'Dreamcast' },
-    { value: 'XBOX', label: 'Xbox' },
-    { value: 'SEGACD', label: 'Sega CD' },
-    { value: '3DO', label: '3DO' },
-    { value: 'PCFX', label: 'PC-FX' },
-    { value: 'JAGCD', label: 'Atari Jaguar CD' },
-    { value: 'CDI', label: 'Philips CD-i' },
-    { value: 'PCECD', label: 'PC Engine CD' },
-    { value: 'NEOCD', label: 'Neo Geo CD' },
-    { value: 'CD32', label: 'Amiga CD32' },
-    { value: 'FMTOWNS', label: 'FM Towns' },
-    { value: 'PIPPIN', label: 'Bandai Pippin' },
+    ...GAME_TYPES,
     { value: 'DVD', label: 'DVD-Video' },
     { value: 'BDMV', label: 'Blu-ray' },
     { value: 'UHD', label: 'UHD Blu-ray' },
