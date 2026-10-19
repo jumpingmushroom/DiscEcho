@@ -28,7 +28,7 @@ func finishedJob(t *testing.T, h *api.Handlers, drv *state.Drive, prof *state.Pr
 	if err := h.Store.UpdateJobState(ctx, j.ID, st, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.Store.DB().Conn().ExecContext(ctx,
+	if _, err := h.Store.Conn().ExecContext(ctx,
 		`UPDATE jobs SET finished_at = ? WHERE id = ?`,
 		time.Now().AddDate(0, 0, -ageDays).UTC().Format(time.RFC3339Nano), j.ID); err != nil {
 		t.Fatal(err)

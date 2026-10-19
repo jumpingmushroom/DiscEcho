@@ -412,7 +412,7 @@ func TestStore_Job_FK_DiscDeleteCascades(t *testing.T) {
 	disc := newDisc(t, s, drv)
 	j := newJob(t, s, drv, prof, disc)
 
-	if _, err := s.DB().Conn().ExecContext(ctx, "DELETE FROM discs WHERE id = ?", disc.ID); err != nil {
+	if _, err := s.Conn().ExecContext(ctx, "DELETE FROM discs WHERE id = ?", disc.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.GetJob(ctx, j.ID); err == nil {
@@ -470,7 +470,7 @@ func TestStore_HasActiveJobOnDrive_CountsPaused(t *testing.T) {
 	disc := newDisc(t, s, drv)
 	j := newJob(t, s, drv, prof, disc)
 
-	if _, err := s.DB().Conn().ExecContext(ctx,
+	if _, err := s.Conn().ExecContext(ctx,
 		`UPDATE jobs SET state='paused' WHERE id=?`, j.ID); err != nil {
 		t.Fatal(err)
 	}

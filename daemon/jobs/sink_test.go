@@ -158,7 +158,7 @@ func TestPersistentSink_LogPersistsAndBroadcasts(t *testing.T) {
 	s := jobs.NewPersistentSink(fx.store, fx.bc, fx.job.ID)
 	s.OnLog(state.LogLevelInfo, "hello %s", "world")
 
-	tail, err := fx.store.TailLogLines(context.Background(), fx.job.ID, 10)
+	tail, _, err := fx.store.ListLogLines(context.Background(), fx.job.ID, state.LogFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}

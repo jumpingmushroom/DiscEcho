@@ -63,10 +63,6 @@ func New(rootDir string) (*Spool, error) {
 	return &Spool{rootDir: rootDir}, nil
 }
 
-// Root returns the configured root directory. Useful for tests + the
-// settings UI.
-func (s *Spool) Root() string { return s.rootDir }
-
 // Path returns the absolute path of the spool subdirectory for the
 // given rip-job ID. Does not create it; pair with Create() when you
 // need the directory on disk.

@@ -8,7 +8,7 @@ import (
 	"github.com/jumpingmushroom/DiscEcho/daemon/state"
 )
 
-func TestStore_LogLine_AppendAndTail(t *testing.T) {
+func TestStore_LogLine_AppendAndList(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	drv := newDrive(t, s, "/dev/sr0")
@@ -26,15 +26,15 @@ func TestStore_LogLine_AppendAndTail(t *testing.T) {
 		}
 	}
 
-	tail, err := s.TailLogLines(ctx, j.ID, 3)
+	got, _, err := s.ListLogLines(ctx, j.ID, state.LogFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tail) != 3 {
-		t.Fatalf("want 3, got %d", len(tail))
+	if len(got) != 5 {
+		t.Fatalf("want 5, got %d", len(got))
 	}
-	if tail[0].Message != "line c" || tail[2].Message != "line e" {
-		t.Errorf("ordering wrong: %+v", tail)
+	if got[0].Message != "line a" || got[4].Message != "line e" {
+		t.Errorf("ordering wrong: %+v", got)
 	}
 }
 
@@ -52,7 +52,7 @@ func TestStore_LogLine_AppendStoresStep(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.TailLogLines(ctx, j.ID, 10)
+	got, _, err := s.ListLogLines(ctx, j.ID, state.LogFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,27 +101,5 @@ func TestStore_LogLine_ListFiltersByStep(t *testing.T) {
 	}
 	if all[0].Message != "r1" || all[2].Message != "t1" {
 		t.Errorf("order: %+v", all)
-	}
-}
-
-func TestStore_LogLine_Tail_DefaultsTo200(t *testing.T) {
-	s := openStore(t)
-	ctx := context.Background()
-	drv := newDrive(t, s, "/dev/sr0")
-	prof := newProfile(t, s, "CD-FLAC", state.DiscTypeAudioCD)
-	disc := newDisc(t, s, drv)
-	j := newJob(t, s, drv, prof, disc)
-
-	for i := 0; i < 250; i++ {
-		_ = s.AppendLogLine(ctx, state.LogLine{
-			JobID: j.ID, T: time.Now(), Level: state.LogLevelInfo, Message: "x",
-		})
-	}
-	got, err := s.TailLogLines(ctx, j.ID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 200 {
-		t.Errorf("want 200, got %d", len(got))
 	}
 }

@@ -80,28 +80,6 @@ func TestStore_Disc_CreateWithoutDriveID(t *testing.T) {
 	}
 }
 
-func TestStore_Disc_ListForDrive(t *testing.T) {
-	s := openStore(t)
-	ctx := context.Background()
-	drv := newDrive(t, s, "/dev/sr0")
-
-	for i := 0; i < 3; i++ {
-		d := &state.Disc{DriveID: drv.ID, Type: state.DiscTypeAudioCD, Title: "x"}
-		if err := s.CreateDisc(ctx, d); err != nil {
-			t.Fatal(err)
-		}
-		time.Sleep(2 * time.Millisecond) // ensure ordering
-	}
-
-	got, err := s.ListDiscsForDrive(ctx, drv.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 3 {
-		t.Errorf("want 3 discs, got %d", len(got))
-	}
-}
-
 func TestStore_Disc_GetNotFound(t *testing.T) {
 	s := openStore(t)
 	_, err := s.GetDisc(context.Background(), "nope")

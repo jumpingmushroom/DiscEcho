@@ -62,7 +62,7 @@ func TestSpool_UsageBytesCounts(t *testing.T) {
 
 	// Defeat the 5s cache so the test sees the new bytes immediately —
 	// otherwise the empty initial walk's result is reused.
-	s2, err := spool.New(s.Root())
+	s2, err := spool.New(filepath.Join(root, "spool"))
 	if err != nil {
 		t.Fatal(err)
 	}

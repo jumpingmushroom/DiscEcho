@@ -97,7 +97,7 @@ func TestStore_FullCycle(t *testing.T) {
 		t.Errorf("want 1 in active+recent, got %d", len(active))
 	}
 
-	if _, err := s.DB().Conn().ExecContext(ctx, "DELETE FROM discs WHERE id = ?", disc.ID); err != nil {
+	if _, err := s.Conn().ExecContext(ctx, "DELETE FROM discs WHERE id = ?", disc.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.GetJob(ctx, job.ID); err == nil {
@@ -107,7 +107,7 @@ func TestStore_FullCycle(t *testing.T) {
 	if len(steps) != 0 {
 		t.Errorf("steps should have been cascade-deleted, got %d", len(steps))
 	}
-	tail, _ := s.TailLogLines(ctx, job.ID, 10)
+	tail, _, _ := s.ListLogLines(ctx, job.ID, state.LogFilter{})
 	if len(tail) != 0 {
 		t.Errorf("log lines should have been cascade-deleted, got %d", len(tail))
 	}

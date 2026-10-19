@@ -133,23 +133,14 @@ const (
 	StepEject     StepID = "eject"
 )
 
-// CanonicalSteps returns the eight-step order. Used by audio-CD and
-// DATA pipelines that ship as a single monolithic job; the split
-// rip/transcode pipelines materialise their job_steps from
-// CanonicalRipSteps + CanonicalTranscodeSteps instead.
+// CanonicalSteps returns the eight-step order materialised on kind='rip'
+// jobs (monolithic and split pipelines alike); kind='transcode' children
+// get CanonicalTranscodeSteps.
 func CanonicalSteps() []StepID {
 	return []StepID{
 		StepDetect, StepIdentify, StepRip, StepTranscode,
 		StepCompress, StepMove, StepNotify, StepEject,
 	}
-}
-
-// CanonicalRipSteps is the drive-bound half of the split pipeline:
-// detect → identify → rip → eject. The drive is freed at the end of
-// eject so the next disc can be loaded while the compute queue still
-// owns the transcode/compress/move/notify tail.
-func CanonicalRipSteps() []StepID {
-	return []StepID{StepDetect, StepIdentify, StepRip, StepEject}
 }
 
 // CanonicalTranscodeSteps is the compute-bound tail: transcode →

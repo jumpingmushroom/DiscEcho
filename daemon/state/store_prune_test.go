@@ -13,7 +13,7 @@ import (
 // cutoff comparisons without coupling to UpdateJobState's "now" logic.
 func backdateJobFinishedAt(t *testing.T, s *state.Store, jobID string, at time.Time) {
 	t.Helper()
-	_, err := s.DB().Conn().ExecContext(context.Background(),
+	_, err := s.Conn().ExecContext(context.Background(),
 		`UPDATE jobs SET finished_at = ? WHERE id = ?`,
 		at.UTC().Format(time.RFC3339Nano), jobID)
 	if err != nil {
@@ -23,7 +23,7 @@ func backdateJobFinishedAt(t *testing.T, s *state.Store, jobID string, at time.T
 
 func backdateDiscCreatedAt(t *testing.T, s *state.Store, discID string, at time.Time) {
 	t.Helper()
-	_, err := s.DB().Conn().ExecContext(context.Background(),
+	_, err := s.Conn().ExecContext(context.Background(),
 		`UPDATE discs SET created_at = ? WHERE id = ?`,
 		at.UTC().Format(time.RFC3339Nano), discID)
 	if err != nil {
@@ -170,7 +170,7 @@ func TestStore_PruneHistory_KeepsTerminalWithEmptyFinishedAt(t *testing.T) {
 	prof := newProfile(t, s, "p", state.DiscTypeAudioCD)
 	disc := newDisc(t, s, drv)
 	j := newJob(t, s, drv, prof, disc)
-	if _, err := s.DB().Conn().ExecContext(ctx,
+	if _, err := s.Conn().ExecContext(ctx,
 		`UPDATE jobs SET state='done', finished_at='' WHERE id=?`, j.ID); err != nil {
 		t.Fatal(err)
 	}

@@ -23,10 +23,6 @@ type Store struct {
 
 func NewStore(db *DB) *Store { return &Store{db: db} }
 
-// DB exposes the underlying *DB for tests and the broadcaster bootstrap.
-// Production callers should use the typed methods on Store.
-func (s *Store) DB() *DB { return s.db }
-
 // NewID returns a fresh UUIDv4 string (lower-case, 36 chars).
 func NewID() string { return uuid.NewString() }
 
@@ -467,29 +463,6 @@ func (s *Store) CurrentDiscByDrive(ctx context.Context) (map[string]string, erro
 		if _, ok := out[driveID]; !ok {
 			out[driveID] = discID
 		}
-	}
-	return out, rows.Err()
-}
-
-// ListDiscsForDrive returns discs that were inserted in the given drive,
-// most recent first.
-func (s *Store) ListDiscsForDrive(ctx context.Context, driveID string) ([]Disc, error) {
-	rows, err := s.db.Conn().QueryContext(ctx, `
-		SELECT id, COALESCE(drive_id, ''), type, title, year, runtime_seconds,
-		       size_bytes_raw, toc_hash, metadata_provider, metadata_id,
-		       candidates_json, metadata_json, created_at
-		FROM discs WHERE drive_id = ? ORDER BY created_at DESC`, driveID)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var out []Disc
-	for rows.Next() {
-		d, err := scanDisc(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, *d)
 	}
 	return out, rows.Err()
 }
@@ -1771,45 +1744,6 @@ func (s *Store) AppendLogLine(ctx context.Context, l LogLine) error {
 		VALUES (?, ?, ?, ?, ?)`,
 		l.JobID, timestamp(l.T), string(l.Step), string(l.Level), l.Message)
 	return err
-}
-
-// TailLogLines returns the most recent n log lines for a job, oldest
-// first (the same order they'd appear in a follow-the-tail UI). n<=0
-// defaults to 200.
-func (s *Store) TailLogLines(ctx context.Context, jobID string, n int) ([]LogLine, error) {
-	if n <= 0 {
-		n = 200
-	}
-	rows, err := s.db.Conn().QueryContext(ctx, `
-		SELECT job_id, t, step, level, message FROM log_lines
-		WHERE job_id = ? ORDER BY id DESC LIMIT ?`, jobID, n)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var reversed []LogLine
-	for rows.Next() {
-		var l LogLine
-		var tStr, step, level string
-		if err := rows.Scan(&l.JobID, &tStr, &step, &level, &l.Message); err != nil {
-			return nil, err
-		}
-		l.Step = StepID(step)
-		l.Level = LogLevel(level)
-		t, err := parseTime(tStr)
-		if err != nil {
-			return nil, fmt.Errorf("parse t: %w", err)
-		}
-		l.T = t
-		reversed = append(reversed, l)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	for i, j := 0, len(reversed)-1; i < j; i, j = i+1, j-1 {
-		reversed[i], reversed[j] = reversed[j], reversed[i]
-	}
-	return reversed, nil
 }
 
 // LogFilter narrows ListLogLines. Empty Step matches every line. Limit
