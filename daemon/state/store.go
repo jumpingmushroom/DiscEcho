@@ -3042,7 +3042,7 @@ func (s *Store) statsFailures(ctx context.Context, now time.Time, out *Failures7
 			out.Spark30d[idx] = n
 		}
 	}
-	return nil
+	return rows.Err()
 }
 
 // dailyByteSeries returns the per-day SUM(output_bytes) over the last
@@ -3070,7 +3070,7 @@ func (s *Store) dailyByteSeries(ctx context.Context, now time.Time, days int) ([
 			out[idx] = n
 		}
 	}
-	return out, nil
+	return out, rows.Err()
 }
 
 // dayOffsetIndex maps a 'YYYY-MM-DD' day string to its bucket index in
