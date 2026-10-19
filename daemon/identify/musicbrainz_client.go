@@ -256,21 +256,23 @@ func (c *mbClient) waitForRateLimit(ctx context.Context) error {
 	if c.cfg.MinInterval <= 0 {
 		return nil
 	}
+	// Reserve the next slot under the lock so concurrent callers queue
+	// one interval apart instead of all firing after the same wait.
 	c.mu.Lock()
-	wait := time.Until(c.lastReq.Add(c.cfg.MinInterval))
+	next := c.lastReq.Add(c.cfg.MinInterval)
+	if now := time.Now(); next.Before(now) {
+		next = now
+	}
+	c.lastReq = next
 	c.mu.Unlock()
 
-	if wait > 0 {
+	if wait := time.Until(next); wait > 0 {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-time.After(wait):
 		}
 	}
-
-	c.mu.Lock()
-	c.lastReq = time.Now()
-	c.mu.Unlock()
 	return nil
 }
 

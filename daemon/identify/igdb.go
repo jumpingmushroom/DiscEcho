@@ -357,10 +357,16 @@ func (c *igdbClient) waitForRateLimit(ctx context.Context, minInterval time.Dura
 	if minInterval <= 0 {
 		return nil
 	}
+	// Reserve the next slot under the lock so concurrent callers queue
+	// one interval apart instead of all firing after the same wait.
 	c.mu.Lock()
-	wait := time.Until(c.lastReq.Add(minInterval))
-	c.lastReq = time.Now()
+	next := c.lastReq.Add(minInterval)
+	if now := time.Now(); next.Before(now) {
+		next = now
+	}
+	c.lastReq = next
 	c.mu.Unlock()
+	wait := time.Until(next)
 	if wait <= 0 {
 		return nil
 	}

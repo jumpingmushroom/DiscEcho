@@ -338,3 +338,39 @@ func TestIGDBClient_Reconfigure_SwapsCredentialsAndInvalidatesToken(t *testing.T
 		t.Errorf("post-Reconfigure token request: client_id=%q want second-id", capturedClientIDs[len(capturedClientIDs)-1])
 	}
 }
+
+// TestIGDBClient_RateLimit_ConcurrentCallersSpaced: concurrent callers
+// must each reserve their own slot, so N calls take at least (N-1)
+// intervals. Previously every waiter after the first slept the same
+// single interval and then fired together.
+func TestIGDBClient_RateLimit_ConcurrentCallersSpaced(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/oauth2/token" {
+			_, _ = w.Write([]byte(`{"access_token":"tok","expires_in":3600}`))
+			return
+		}
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer server.Close()
+
+	const n, interval = 4, 40 * time.Millisecond
+	c := identify.NewIGDBClient(identify.IGDBConfig{
+		ClientID: "a", ClientSecret: "b",
+		BaseURL: server.URL, TokenURL: server.URL + "/oauth2/token",
+		HTTPClient: server.Client(), MinInterval: interval,
+	})
+	start := time.Now()
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _ = c.SearchGames(context.Background(), "Q", state.DiscTypePSX)
+		}()
+	}
+	wg.Wait()
+	if elapsed := time.Since(start); elapsed < (n-1)*interval {
+		t.Fatalf("%d concurrent calls took %v, want >= %v", n, elapsed, (n-1)*interval)
+	}
+}

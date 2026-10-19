@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -315,5 +316,34 @@ func TestMusicBrainz_SearchByName_EscapesLuceneSpecials(t *testing.T) {
 		if !strings.Contains(capturedQuery, s) {
 			t.Errorf("captured query %q missing escape %q", capturedQuery, s)
 		}
+	}
+}
+
+// TestMusicBrainz_RateLimit_ConcurrentCallersSpaced: concurrent callers
+// must each reserve their own slot, so N calls take at least (N-1)
+// intervals. Previously they all read the same lastReq and fired together.
+func TestMusicBrainz_RateLimit_ConcurrentCallersSpaced(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"releases":[]}`))
+	}))
+	defer srv.Close()
+
+	const n, interval = 4, 40 * time.Millisecond
+	c := identify.NewMusicBrainzClient(identify.MusicBrainzConfig{
+		BaseURL: srv.URL, UserAgent: "x", HTTPClient: srv.Client(), MinInterval: interval,
+	})
+	start := time.Now()
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _ = c.Lookup(context.Background(), "disc-id")
+		}()
+	}
+	wg.Wait()
+	if elapsed := time.Since(start); elapsed < (n-1)*interval {
+		t.Fatalf("%d concurrent calls took %v, want >= %v", n, elapsed, (n-1)*interval)
 	}
 }
