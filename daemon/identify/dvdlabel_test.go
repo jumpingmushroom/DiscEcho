@@ -1,6 +1,7 @@
 package identify_test
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/jumpingmushroom/DiscEcho/daemon/identify"
@@ -33,4 +34,23 @@ func TestNormaliseDVDLabel(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestNormaliseDVDLabel_Concurrent guards against sharing a stateful
+// cases.Caser across goroutines; run under -race.
+func TestNormaliseDVDLabel_Concurrent(t *testing.T) {
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 50; j++ {
+				if got := identify.NormaliseDVDLabel("BLADE_RUNNER_2049"); got != "Blade Runner 2049" {
+					t.Errorf("got %q", got)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
 }

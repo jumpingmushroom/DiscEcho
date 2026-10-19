@@ -11,7 +11,6 @@ import (
 var (
 	dvdLabelWhitespace = regexp.MustCompile(`\s+`)
 	dvdLabelGarbage    = regexp.MustCompile(`(?i)^DVD[\s_]*VIDEO$`)
-	dvdTitleCaser      = cases.Title(language.Und)
 )
 
 // NormaliseDVDLabel takes a raw ISO9660 volume label and returns a
@@ -30,7 +29,8 @@ func NormaliseDVDLabel(raw string) string {
 	if dvdLabelGarbage.MatchString(s) {
 		return ""
 	}
-	s = dvdTitleCaser.String(strings.ToLower(s))
+	// A Caser is stateful and not goroutine-safe, so build one per call.
+	s = cases.Title(language.Und).String(strings.ToLower(s))
 	if len(s) <= 3 {
 		return ""
 	}
