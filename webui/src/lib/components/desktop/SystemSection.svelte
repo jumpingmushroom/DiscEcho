@@ -147,6 +147,9 @@
   let savingEncoding = false;
   let encodingError: string | null = null;
   let spoolPoll: ReturnType<typeof setInterval> | null = null;
+  // onMount is async: if the page is left during its awaits, onDestroy has
+  // already run, so the poll must not be started afterwards.
+  let destroyed = false;
 
   let roots: LibraryRoots = { movies: '', tv: '', music: '', games: '', data: '' };
   let dirty: Partial<LibraryRoots> = {};
@@ -190,6 +193,7 @@
       fetchIntegration('tmdb'),
       fetchIntegration('makemkv'),
     ]);
+    if (destroyed) return;
     // Poll spool usage every 10s so the user sees compress jobs
     // drain in real time. 5s server-side cache keeps this cheap.
     spoolPoll = setInterval(async () => {
@@ -202,6 +206,7 @@
   });
 
   onDestroy(() => {
+    destroyed = true;
     if (spoolPoll) clearInterval(spoolPoll);
   });
 

@@ -155,6 +155,19 @@ describe('SystemSection', () => {
     vi.unstubAllGlobals();
   });
 
+  it('does not start the spool poll when unmounted during the initial load', async () => {
+    const intervalSpy = vi.spyOn(globalThis, 'setInterval');
+    const { unmount } = render(SystemSection);
+    unmount();
+    const fetchMock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some((c) => c[0] === '/api/integrations/makemkv')).toBe(true),
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    expect(intervalSpy.mock.calls.some((c) => c[1] === 10_000)).toBe(false);
+    intervalSpy.mockRestore();
+  });
+
   it('renders four subsections after data loads', async () => {
     const { container } = render(SystemSection);
     await waitFor(() => expect(container.textContent).toContain('discecho-host'));
