@@ -147,6 +147,34 @@ describe('handleSSEEvent', () => {
     expect(get(drives)).toEqual([seedDrive]);
   });
 
+  it('state.snapshot prunes logs of jobs no longer in $jobs', () => {
+    logs.set({ gone: [], kept: [] });
+    handleSSEEvent('state.snapshot', {
+      drives: [],
+      jobs: [{ id: 'kept' }],
+      profiles: [],
+      settings: {},
+    });
+    expect(Object.keys(get(logs))).toEqual(['kept']);
+  });
+
+  it('drive.changed overlays current_disc_id only when present', () => {
+    drives.set([{ ...seedDrive, current_disc_id: 'disc-1' }]);
+    handleSSEEvent('drive.changed', { drive_id: seedDrive.id, state: 'idle' });
+    expect(get(drives)[0].current_disc_id).toBe('disc-1');
+    handleSSEEvent('drive.changed', { drive_id: seedDrive.id, current_disc_id: 'disc-2' });
+    expect(get(drives)[0].current_disc_id).toBe('disc-2');
+    handleSSEEvent('drive.changed', { drive_id: seedDrive.id, current_disc_id: '' });
+    expect(get(drives)[0].current_disc_id).toBeUndefined();
+  });
+
+  it('disc.identified keeps fields the payload omits (lifecycle_state)', () => {
+    discs.set({ 'disc-1': { ...seedDisc, lifecycle_state: 'failed' } });
+    handleSSEEvent('disc.identified', { disc: seedDisc, candidates: [] });
+    expect(get(discs)['disc-1'].lifecycle_state).toBe('failed');
+    expect(get(discs)['disc-1'].candidates).toEqual([]);
+  });
+
   it('drive.changed patches state on the matching drive (partial payload)', () => {
     // Daemon publishes {drive_id, state}, NOT a full Drive. The handler
     // must patch the existing row, not upsert a (partially-typed) row.

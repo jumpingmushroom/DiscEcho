@@ -105,8 +105,8 @@ export async function fetchIntegration(name: IntegrationName): Promise<Integrati
 // LOG_RING_SIZE caps the per-job in-memory log buffer. Raised from 50
 // so a chatty HandBrake transcode doesn't push earlier rip-phase lines
 // out of the ring before the user can switch to the Rip filter chip
-// on /jobs/[id]. ~300 lines is ~12KB per active job and GC'd when the
-// job leaves $jobs.
+// on /jobs/[id]. ~300 lines is ~12KB per active job and pruned on the
+// next state.snapshot once the job leaves $jobs.
 const LOG_RING_SIZE = 300;
 const SSE_EVENT_NAMES = [
   'state.snapshot',
@@ -160,6 +160,10 @@ export function handleSSEEvent(name: string, payload: unknown): void {
       const snap = p as unknown as SnapshotPayload;
       drives.set(snap.drives ?? []);
       jobs.set(snap.jobs ?? []);
+      const liveJobIDs = new Set((snap.jobs ?? []).map((j) => j.id));
+      logs.update((m) =>
+        Object.fromEntries(Object.entries(m).filter(([id]) => liveJobIDs.has(id))),
+      );
       profiles.set(snap.profiles ?? []);
       settings.set(snap.settings ?? {});
       discs.set(Object.fromEntries((snap.discs ?? []).map((d) => [d.id, d])));
@@ -184,6 +188,10 @@ export function handleSSEEvent(name: string, payload: unknown): void {
       if (typeof p.read_offset_source === 'string') {
         patch.read_offset_source = p.read_offset_source as Drive['read_offset_source'];
       }
+      // Present-but-empty means the drive was emptied.
+      if (typeof p.current_disc_id === 'string') {
+        patch.current_disc_id = p.current_disc_id || undefined;
+      }
       drives.update((arr) => arr.map((d) => (d.id === driveID ? { ...d, ...patch } : d)));
       break;
     }
@@ -196,9 +204,11 @@ export function handleSSEEvent(name: string, payload: unknown): void {
     }
 
     case 'disc.identified': {
+      // Overlay, don't replace: the payload disc omits snapshot-computed
+      // fields such as lifecycle_state.
       const base = p.disc as Disc;
-      const d: Disc = { ...base, candidates: (p.candidates as Disc['candidates']) ?? [] };
-      discs.update((m) => ({ ...m, [d.id]: d }));
+      const candidates = (p.candidates as Disc['candidates']) ?? [];
+      discs.update((m) => ({ ...m, [base.id]: { ...m[base.id], ...base, candidates } }));
       break;
     }
 
@@ -233,6 +243,8 @@ export function handleSSEEvent(name: string, payload: unknown): void {
         if (typeof p.metadata_id === 'string') patch.metadata_id = p.metadata_id;
         if (typeof p.metadata_json === 'string') patch.metadata_json = p.metadata_json;
         if (typeof p.runtime_seconds === 'number') patch.runtime_seconds = p.runtime_seconds;
+        if (typeof p.lifecycle_state === 'string')
+          patch.lifecycle_state = p.lifecycle_state as Disc['lifecycle_state'];
         return { ...m, [id]: { ...existing, ...patch } };
       });
       break;
