@@ -41,14 +41,9 @@ type DiskInfo struct {
 }
 
 // IntegrationsInfo is the payload for GET /api/system/integrations.
-// The TMDB key itself is never returned — only whether one is set.
-//
-// The legacy TMDB / MusicBrainz / Apprise objects are kept alongside
-// Items for one release so existing clients (mobile read-only view,
-// older webui) keep working. New UI code should prefer Items.
+// TMDB/IGDB status lives on /api/integrations; MusicBrainz is reported
+// through Items.
 type IntegrationsInfo struct {
-	TMDB           TMDBIntegration        `json:"tmdb"`
-	MusicBrainz    MusicBrainzIntegration `json:"musicbrainz"`
 	Apprise        AppriseIntegration     `json:"apprise"`
 	LibraryRoots   map[string]string      `json:"library_roots,omitempty"`
 	Items          []IntegrationStatus    `json:"items,omitempty"`
@@ -101,16 +96,6 @@ type SubItem struct {
 	Detail string `json:"detail,omitempty"`
 }
 
-type TMDBIntegration struct {
-	Configured bool   `json:"configured"`
-	Language   string `json:"language"`
-}
-
-type MusicBrainzIntegration struct {
-	BaseURL   string `json:"base_url"`
-	UserAgent string `json:"user_agent"`
-}
-
 type AppriseIntegration struct {
 	Bin     string `json:"bin"`
 	Version string `json:"version,omitempty"`
@@ -130,11 +115,7 @@ func (h *Handlers) GetSystemHost(w http.ResponseWriter, r *http.Request) {
 	// Group statfs results by filesystem-identity key so a single
 	// underlying mount only produces one bar in the UI even when several
 	// library paths point to it.
-	type bucket struct {
-		idx   int
-		paths []string
-	}
-	buckets := map[uint64]*bucket{}
+	buckets := map[uint64]int{} // fs key -> index into info.Disks
 	for _, p := range hostDiskPaths(h.Settings) {
 		if p == "" {
 			continue
@@ -143,12 +124,12 @@ func (h *Handlers) GetSystemHost(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			continue
 		}
-		if b, seen := buckets[key]; seen {
-			info.Disks[b.idx].Paths = append(info.Disks[b.idx].Paths, p)
+		if idx, seen := buckets[key]; seen {
+			info.Disks[idx].Paths = append(info.Disks[idx].Paths, p)
 			continue
 		}
 		info.Disks = append(info.Disks, d)
-		buckets[key] = &bucket{idx: len(info.Disks) - 1, paths: nil}
+		buckets[key] = len(info.Disks) - 1
 	}
 	writeJSON(w, http.StatusOK, info)
 }
@@ -157,18 +138,9 @@ func (h *Handlers) GetSystemHost(w http.ResponseWriter, r *http.Request) {
 // for external integrations (TMDB, MusicBrainz, Apprise).
 func (h *Handlers) GetSystemIntegrations(w http.ResponseWriter, r *http.Request) {
 	info := IntegrationsInfo{
-		TMDB: TMDBIntegration{Configured: false},
-		MusicBrainz: MusicBrainzIntegration{
-			BaseURL:   "https://musicbrainz.org",
-			UserAgent: "DiscEcho",
-		},
 		Apprise: AppriseIntegration{Bin: "apprise"},
 	}
 	if h.Settings != nil {
-		info.TMDB.Configured = strings.TrimSpace(h.Settings.TMDBKey) != ""
-		info.TMDB.Language = h.Settings.TMDBLang
-		info.MusicBrainz.BaseURL = h.Settings.MusicBrainzBaseURL
-		info.MusicBrainz.UserAgent = h.Settings.MusicBrainzUserAgent
 		info.Apprise.Bin = h.Settings.AppriseBin
 		info.LibraryRoots = h.Settings.LibraryRootsMap()
 	}
@@ -192,7 +164,7 @@ func (h *Handlers) buildIntegrationItems(ctx context.Context, info IntegrationsI
 			Name:   "MusicBrainz",
 			Hint:   "audio CD metadata + AccurateRip",
 			Status: "connected",
-			Detail: info.MusicBrainz.BaseURL,
+			Detail: h.musicBrainzBaseURL(),
 		},
 		{
 			Name:   "Apprise",
@@ -208,6 +180,13 @@ func (h *Handlers) buildIntegrationItems(ctx context.Context, info IntegrationsI
 		},
 	}
 	return items
+}
+
+func (h *Handlers) musicBrainzBaseURL() string {
+	if h.Settings != nil && h.Settings.MusicBrainzBaseURL != "" {
+		return h.Settings.MusicBrainzBaseURL
+	}
+	return "https://musicbrainz.org"
 }
 
 func redumpStatus(s *settings.Settings) string {

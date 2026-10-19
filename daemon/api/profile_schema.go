@@ -18,8 +18,7 @@ const (
 
 // OptionSchema declares one valid key in a profile's options blob.
 type OptionSchema struct {
-	Type     OptionType
-	Required bool
+	Type OptionType
 }
 
 // EngineSchema declares the constraints for one engine string. The
@@ -34,7 +33,6 @@ type EngineSchema struct {
 	Containers  []string
 	VideoCodecs []string
 	Options     map[string]OptionSchema
-	StepCount   int
 }
 
 // engineSchemas is the canonical map. Hand-edited; changes here also
@@ -59,7 +57,6 @@ var engineSchemas = map[string]EngineSchema{
 			// them automatically before the call.
 			"replaygain_album_mode": {Type: OptBool},
 		},
-		StepCount: 6,
 	},
 	"MakeMKV": {
 		Formats:     []string{"MKV"},
@@ -78,7 +75,6 @@ var engineSchemas = map[string]EngineSchema{
 			"dvd_selection_mode": {Type: OptString},
 			"season":             {Type: OptInt},
 		},
-		StepCount: 6,
 	},
 	"MakeMKV+HandBrake": {
 		Formats:     []string{"MKV"},
@@ -100,7 +96,6 @@ var engineSchemas = map[string]EngineSchema{
 			"encoder_preset":     {Type: OptString},
 			"season":             {Type: OptInt},
 		},
-		StepCount: 7,
 	},
 	"HandBrake": {
 		Formats:     []string{"MP4", "MKV"},
@@ -117,35 +112,30 @@ var engineSchemas = map[string]EngineSchema{
 			"min_extra_seconds":  {Type: OptInt},
 			"extras_max_ratio":   {Type: OptInt},
 		},
-		StepCount: 7,
 	},
 	"redumper+chdman": {
 		Formats:     []string{"CHD"},
 		Containers:  []string{"CHD"},
 		VideoCodecs: []string{},
 		Options:     map[string]OptionSchema{},
-		StepCount:   7,
 	},
 	"redumper": {
 		Formats:     []string{"ISO"},
 		Containers:  []string{"ISO"},
 		VideoCodecs: []string{},
 		Options:     map[string]OptionSchema{},
-		StepCount:   5,
 	},
 	"ddrescue": {
 		Formats:     []string{"ISO"},
 		Containers:  []string{"ISO"},
 		VideoCodecs: []string{},
 		Options:     map[string]OptionSchema{},
-		StepCount:   6,
 	},
 	"vcdimager": {
 		Formats:     []string{"MPEG"},
 		Containers:  []string{"MPG"},
 		VideoCodecs: []string{},
 		Options:     map[string]OptionSchema{},
-		StepCount:   6,
 	},
 }
 

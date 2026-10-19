@@ -59,7 +59,7 @@ func TestGetSystemHost_NilSettings_DefaultsAreSafe(t *testing.T) {
 	}
 }
 
-func TestGetSystemIntegrations_TMDBUnconfigured(t *testing.T) {
+func TestGetSystemIntegrations_AppriseMissingBinary(t *testing.T) {
 	h := apitestServer(t)
 	h.Settings = &settings.Settings{
 		TMDBKey:              "",
@@ -78,15 +78,6 @@ func TestGetSystemIntegrations_TMDBUnconfigured(t *testing.T) {
 	var info api.IntegrationsInfo
 	if err := json.Unmarshal(w.Body.Bytes(), &info); err != nil {
 		t.Fatal(err)
-	}
-	if info.TMDB.Configured {
-		t.Error("TMDB should be unconfigured when key is empty")
-	}
-	if info.TMDB.Language != "en-US" {
-		t.Errorf("language: %q", info.TMDB.Language)
-	}
-	if info.MusicBrainz.UserAgent != "DiscEcho/test" {
-		t.Errorf("user-agent: %q", info.MusicBrainz.UserAgent)
 	}
 	if info.Apprise.Bin != "/nonexistent/apprise-binary" {
 		t.Errorf("apprise bin: %q", info.Apprise.Bin)
@@ -195,7 +186,7 @@ func TestGetSystemIntegrations_LibraryRoots(t *testing.T) {
 	}
 }
 
-func TestGetSystemIntegrations_TMDBConfigured(t *testing.T) {
+func TestGetSystemIntegrations_NeverLeaksTMDBKey(t *testing.T) {
 	h := apitestServer(t)
 	h.Settings = &settings.Settings{
 		TMDBKey:              "secret-key",
@@ -210,11 +201,6 @@ func TestGetSystemIntegrations_TMDBConfigured(t *testing.T) {
 	h.GetSystemIntegrations(w, req)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d", w.Code)
-	}
-	var info api.IntegrationsInfo
-	_ = json.Unmarshal(w.Body.Bytes(), &info)
-	if !info.TMDB.Configured {
-		t.Error("TMDB should be configured")
 	}
 	// Body must not contain the secret key.
 	if strings.Contains(w.Body.String(), "secret-key") {
