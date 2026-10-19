@@ -49,13 +49,7 @@ func (h *HandBrake) Run(ctx context.Context, args []string, env map[string]strin
 	if workdir != "" {
 		cmd.Dir = workdir
 	}
-	if len(env) > 0 {
-		envSlice := cmd.Environ()
-		for k, v := range env {
-			envSlice = append(envSlice, k+"="+v)
-		}
-		cmd.Env = envSlice
-	}
+	mergeEnv(cmd, env)
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

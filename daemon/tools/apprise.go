@@ -40,13 +40,7 @@ func (a *Apprise) Run(ctx context.Context, args []string, env map[string]string,
 	if workdir != "" {
 		cmd.Dir = workdir
 	}
-	if len(env) > 0 {
-		envSlice := cmd.Environ()
-		for k, v := range env {
-			envSlice = append(envSlice, k+"="+v)
-		}
-		cmd.Env = envSlice
-	}
+	mergeEnv(cmd, env)
 
 	out, err := cmd.CombinedOutput()
 	if err != nil {

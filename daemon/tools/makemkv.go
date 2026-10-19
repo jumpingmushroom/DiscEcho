@@ -54,6 +54,14 @@ func NewMakeMKV(bin, dataDir string) *MakeMKV {
 	return &MakeMKV{bin: bin, dataDir: dataDir}
 }
 
+// setHome points makemkvcon's HOME at the parent of dataDir so it reads
+// app_Key from <HOME>/.MakeMKV/settings.conf.
+func (m *MakeMKV) setHome(cmd *exec.Cmd) {
+	if m.dataDir != "" {
+		mergeEnv(cmd, map[string]string{"HOME": m.dataDir + "/.."})
+	}
+}
+
 // Name returns the tool name. Used for logging only — MakeMKV is not
 // registered in tools.Registry.
 func (m *MakeMKV) Name() string { return "makemkv" }
@@ -66,9 +74,7 @@ func (m *MakeMKV) Name() string { return "makemkv" }
 func (m *MakeMKV) Scan(ctx context.Context, devPath string, sink Sink) ([]MakeMKVTitle, error) {
 	args := []string{"-r", "--cache=1", "info", "dev:" + devPath}
 	cmd := exec.CommandContext(ctx, m.bin, args...)
-	if m.dataDir != "" {
-		cmd.Env = append(cmd.Environ(), "HOME="+m.dataDir+"/..")
-	}
+	m.setHome(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, fmt.Errorf("stdout pipe: %w", err)
@@ -134,9 +140,7 @@ func makeMKVRipArgs(devPath string, titleID int, outDir string) []string {
 // per title ripped (we always rip a single title, so one file).
 func (m *MakeMKV) Rip(ctx context.Context, devPath string, titleID int, outDir string, sink Sink) error {
 	cmd := exec.CommandContext(ctx, m.bin, makeMKVRipArgs(devPath, titleID, outDir)...)
-	if m.dataDir != "" {
-		cmd.Env = append(cmd.Environ(), "HOME="+m.dataDir+"/..")
-	}
+	m.setHome(cmd)
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

@@ -7,10 +7,24 @@ package tools
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"sync"
 
 	"github.com/jumpingmushroom/DiscEcho/daemon/state"
 )
+
+// mergeEnv layers env over the inherited process environment for cmd.
+// os/exec keeps the last value of a duplicated key, so env wins.
+func mergeEnv(cmd *exec.Cmd, env map[string]string) {
+	if len(env) == 0 {
+		return
+	}
+	merged := cmd.Environ()
+	for k, v := range env {
+		merged = append(merged, k+"="+v)
+	}
+	cmd.Env = merged
+}
 
 // ErrToolNotInstalled is returned by tool wrappers whose binary is not
 // on the runtime container's PATH. Callers (typically best-effort
