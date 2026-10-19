@@ -241,7 +241,7 @@ func (h *Handler) RunRip(ctx context.Context, drv *state.Drive, disc *state.Disc
 			return pipelines.RipResult{}, fmt.Errorf("makemkv rip title %d: %w", t.ID, err)
 		}
 	}
-	rippedFiles, err := listMKVIn(ripDir)
+	rippedFiles, err := pipelines.ListMKVIn(ripDir)
 	if err != nil {
 		sink.OnStepFailed(state.StepRip, err)
 		return pipelines.RipResult{}, err
@@ -281,7 +281,7 @@ func (h *Handler) RunRip(ctx context.Context, drv *state.Drive, disc *state.Disc
 // or compress steps — the MakeMKV remux IS the deliverable — so the
 // pipeline is just move (one file per ripped title) + notify.
 func (h *Handler) RunTranscode(ctx context.Context, result pipelines.RipResult, disc *state.Disc, prof *state.Profile, sink pipelines.EventSink) error {
-	rippedFiles, err := listMKVIn(filepath.Join(result.SpoolPath, "rip"))
+	rippedFiles, err := pipelines.ListMKVIn(filepath.Join(result.SpoolPath, "rip"))
 	if err != nil {
 		sink.OnStepStart(state.StepMove)
 		sink.OnStepFailed(state.StepMove, err)
@@ -337,23 +337,6 @@ func selectTitles(titles []tools.MakeMKVTitle, prof *state.Profile, disc *state.
 		return nil, err
 	}
 	return []tools.MakeMKVTitle{t}, nil
-}
-
-// listMKVIn lists every .mkv file at the top level of dir, sorted
-// lexically so multi-title rips have predictable output naming.
-func listMKVIn(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]string, 0, len(entries))
-	for _, e := range entries {
-		if !e.IsDir() && filepath.Ext(e.Name()) == ".mkv" {
-			out = append(out, filepath.Join(dir, e.Name()))
-		}
-	}
-	sort.Strings(out)
-	return out, nil
 }
 
 // moveMultiTitle atomic-moves each ripped MakeMKV output into the

@@ -349,7 +349,7 @@ func (h *Handler) runRipMakeMKV(ctx context.Context, drv *state.Drive, disc *sta
 			return pipelines.RipResult{}, fmt.Errorf("makemkv rip title %d: %w", t.ID, err)
 		}
 	}
-	rippedFiles, err := listMKVIn(ripDir)
+	rippedFiles, err := pipelines.ListMKVIn(ripDir)
 	if err != nil {
 		sink.OnStepFailed(state.StepRip, err)
 		return pipelines.RipResult{}, fmt.Errorf("makemkv rip: list outputs: %w", err)
@@ -413,25 +413,6 @@ func selectDVDMakeMKVTitles(titles []tools.MakeMKVTitle, prof *state.Profile, di
 		return nil, 0, fmt.Errorf("no MakeMKV title with duration >= %ds", minSec)
 	}
 	return out, 0, nil
-}
-
-// listMKVIn lists every .mkv file at the top level of dir, in stable
-// lexical order. Mirrors bdmv's helper; kept package-private here to
-// avoid leaking a generic file-listing primitive into the shared
-// pipelines package.
-func listMKVIn(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]string, 0, len(entries))
-	for _, e := range entries {
-		if !e.IsDir() && filepath.Ext(e.Name()) == ".mkv" {
-			out = append(out, filepath.Join(dir, e.Name()))
-		}
-	}
-	sort.Strings(out)
-	return out, nil
 }
 
 // RunTranscode executes the compute-bound half. Branches on the
@@ -672,7 +653,7 @@ func (h *Handler) runTranscodeHandBrake(ctx context.Context, result pipelines.Ri
 // "MakeMKV+HandBrake" (re-encode) engines. Both expect the rip step to
 // have left one .mkv per ripped title under spoolDir/rip/.
 func (h *Handler) runTranscodeMakeMKV(ctx context.Context, result pipelines.RipResult, disc *state.Disc, prof *state.Profile, sink pipelines.EventSink) error {
-	rippedFiles, err := listMKVIn(filepath.Join(result.SpoolPath, "rip"))
+	rippedFiles, err := pipelines.ListMKVIn(filepath.Join(result.SpoolPath, "rip"))
 	if err != nil {
 		sink.OnStepStart(state.StepTranscode)
 		sink.OnStepFailed(state.StepTranscode, err)

@@ -357,31 +357,6 @@ func TestRunPostRipExtras_LoudgainMissingDoesNotFailRip(t *testing.T) {
 	}
 }
 
-// TestOptBoolDefaultTrue covers the pure helper. Missing key, nil value,
-// non-bool stored value, and an explicit false should all behave per the
-// documented contract.
-func TestOptBoolDefaultTrue(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		opts map[string]any
-		key  string
-		want bool
-	}{
-		{name: "missing-defaults-true", opts: map[string]any{}, key: "x", want: true},
-		{name: "nil-defaults-true", opts: map[string]any{"x": nil}, key: "x", want: true},
-		{name: "non-bool-defaults-true", opts: map[string]any{"x": "yes"}, key: "x", want: true},
-		{name: "explicit-true", opts: map[string]any{"x": true}, key: "x", want: true},
-		{name: "explicit-false", opts: map[string]any{"x": false}, key: "x", want: false},
-		{name: "nil-opts", opts: nil, key: "x", want: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := optBoolDefaultTrue(tc.opts, tc.key); got != tc.want {
-				t.Errorf("got %v want %v", got, tc.want)
-			}
-		})
-	}
-}
-
 // Compile-time assurance: the in-tree EventSink Recording must expose
 // SubStep so the sink.Snapshot loop can read the field. The pipelines
 // package owns the EventSink interface; we just rely on testutil.

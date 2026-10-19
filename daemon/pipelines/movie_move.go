@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/jumpingmushroom/DiscEcho/daemon/state"
@@ -141,4 +142,21 @@ func indexOfLargest(sizes []int64) int {
 		}
 	}
 	return best
+}
+
+// ListMKVIn lists every .mkv file at the top level of dir, sorted
+// lexically so multi-title MakeMKV rips have predictable output naming.
+func ListMKVIn(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if !e.IsDir() && filepath.Ext(e.Name()) == ".mkv" {
+			out = append(out, filepath.Join(dir, e.Name()))
+		}
+	}
+	sort.Strings(out)
+	return out, nil
 }

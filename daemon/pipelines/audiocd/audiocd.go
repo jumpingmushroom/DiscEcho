@@ -221,8 +221,8 @@ func (h *Handler) runPostRipExtras(
 	tmpdir string,
 	sink pipelines.EventSink,
 ) {
-	embed := optBoolDefaultTrue(prof.Options, "embed_cover_art")
-	rg := optBoolDefaultTrue(prof.Options, "replaygain_album_mode")
+	embed := pipelines.BoolOption(prof, "embed_cover_art", true)
+	rg := pipelines.BoolOption(prof, "replaygain_album_mode", true)
 	if !embed && !rg {
 		return
 	}
@@ -338,25 +338,6 @@ func walkFLACs(root string) []string {
 		return nil
 	})
 	return out
-}
-
-// optBoolDefaultTrue returns the bool stored under key in opts, defaulting
-// to true when the key is absent or holds a non-bool value. Profile
-// options encoded via JSON come back as `bool` for the typed paths and
-// `nil` when the key was never written; both cases route through this
-// helper so missing-key behaves as "feature on".
-func optBoolDefaultTrue(opts map[string]any, key string) bool {
-	if opts == nil {
-		return true
-	}
-	v, ok := opts[key]
-	if !ok || v == nil {
-		return true
-	}
-	if b, ok := v.(bool); ok {
-		return b
-	}
-	return true
 }
 
 // buildAccurateRipNotes turns the parsed per-track AccurateRip map plus

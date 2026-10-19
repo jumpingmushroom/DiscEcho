@@ -7,6 +7,29 @@ import (
 	"github.com/jumpingmushroom/DiscEcho/daemon/state"
 )
 
+// Default-true options (audio-CD embed_cover_art / replaygain) rely on
+// missing, nil and non-bool values all falling back to the default.
+func TestBoolOption_DefaultTrue(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		opts map[string]any
+		want bool
+	}{
+		{"missing", map[string]any{}, true},
+		{"nil-value", map[string]any{"x": nil}, true},
+		{"non-bool", map[string]any{"x": "yes"}, true},
+		{"explicit-false", map[string]any{"x": false}, false},
+		{"nil-opts", nil, true},
+	} {
+		if got := pipelines.BoolOption(&state.Profile{Options: tc.opts}, "x", true); got != tc.want {
+			t.Errorf("%s: got %v want %v", tc.name, got, tc.want)
+		}
+	}
+	if !pipelines.BoolOption(nil, "x", true) {
+		t.Error("nil profile: want default true")
+	}
+}
+
 func TestIntOption(t *testing.T) {
 	cases := []struct {
 		name string
