@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -110,5 +111,47 @@ loop:
 	}
 	if !sawDelete {
 		t.Errorf("no disc.deleted broadcast for orphan disc on eject")
+	}
+}
+
+type failingClassifier struct{}
+
+func (failingClassifier) Classify(context.Context, string) (state.DiscType, error) {
+	return "", errors.New("cd-info: exit status 1")
+}
+
+// Regression: failure paths after the `identifying` announcement released
+// the drive in the DB but never published drive.changed, so the dashboard
+// kept showing "Identifying…" until a reload.
+func TestDiscFlow_ClassifyFailurePublishesDriveChanged(t *testing.T) {
+	store := newDiscFlowTestStore(t)
+	ctx := context.Background()
+	drv := &state.Drive{DevPath: "/dev/sr0", Model: "X", Bus: "sr0", State: state.DriveStateIdle, LastSeenAt: time.Now()}
+	if err := store.UpsertDrive(ctx, drv); err != nil {
+		t.Fatal(err)
+	}
+	bc := state.NewBroadcaster()
+	t.Cleanup(bc.Close)
+	ch, cancel := bc.Subscribe(8)
+	defer cancel()
+	df := &discFlow{store: store, bc: bc, classifier: failingClassifier{}, identifyDur: 5 * time.Second}
+	df.HandleManual("sr0")
+
+	var states []string
+	for {
+		select {
+		case ev := <-ch:
+			if ev.Name != "drive.changed" {
+				continue
+			}
+			p, _ := ev.Payload.(map[string]any)
+			s, _ := p["state"].(string)
+			states = append(states, s)
+			if s == string(state.DriveStateError) {
+				return
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("no drive.changed{error} after classify failure; saw %v", states)
+		}
 	}
 }

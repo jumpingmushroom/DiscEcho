@@ -148,13 +148,13 @@ func (df *discFlow) handle(ev drive.Uevent) {
 	if err != nil {
 		slog.Warn("classify failed", "dev", devPath, "err", err)
 		df.recordDriveError(drv.ID, err.Error())
-		df.releaseDriveState(drv.ID, state.DriveStateError)
+		df.releaseDriveState(drv.ID, state.DriveStateError, "")
 		return
 	}
 	handler, ok := df.pipelines.Get(dt)
 	if !ok {
 		slog.Info("no handler for disc type; skipping", "type", dt)
-		df.releaseDriveState(drv.ID, state.DriveStateIdle)
+		df.releaseDriveState(drv.ID, state.DriveStateIdle, "")
 		return
 	}
 
@@ -166,7 +166,7 @@ func (df *discFlow) handle(ev drive.Uevent) {
 			disc.DriveID = drv.ID
 			if perr := df.persistDisc(ctx, disc, nil); perr != nil {
 				slog.Warn("persist disc (no cands)", "err", perr)
-				df.releaseDriveState(drv.ID, state.DriveStateError)
+				df.releaseDriveState(drv.ID, state.DriveStateError, "")
 				return
 			}
 			df.bc.Publish(state.Event{Name: "disc.detected", Payload: map[string]any{"disc": disc}})
@@ -175,18 +175,22 @@ func (df *discFlow) handle(ev drive.Uevent) {
 				Payload: map[string]any{"disc": disc, "candidates": []state.Candidate{}},
 			})
 		}
-		df.releaseDriveState(drv.ID, state.DriveStateIdle)
+		discID := ""
+		if disc != nil {
+			discID = disc.ID
+		}
+		df.releaseDriveState(drv.ID, state.DriveStateIdle, discID)
 		return
 	case err != nil:
 		slog.Warn("identify failed", "err", err)
-		df.releaseDriveState(drv.ID, state.DriveStateError)
+		df.releaseDriveState(drv.ID, state.DriveStateError, "")
 		return
 	}
 
 	disc.DriveID = drv.ID
 	if err := df.persistDisc(ctx, disc, candidates); err != nil {
 		slog.Warn("persist disc", "err", err)
-		df.releaseDriveState(drv.ID, state.DriveStateError)
+		df.releaseDriveState(drv.ID, state.DriveStateError, "")
 		return
 	}
 	df.bc.Publish(state.Event{Name: "disc.detected", Payload: map[string]any{"disc": disc}})
@@ -203,18 +207,7 @@ func (df *discFlow) handle(ev drive.Uevent) {
 	// makes the dashboard lie ("Identifying disc…") and blocks future
 	// uevents from being processed cleanly.
 	//
-	// Only publish the idle transition if we actually released the drive
-	// from `identifying`. A rip started on this disc mid-identify (the user
-	// clicks Start while a spurious udev uevent is still re-identifying)
-	// flips the drive to `ripping` via the orchestrator; the CAS release is
-	// then a no-op and we must not announce `idle`, or the dashboard shows
-	// the drive idle with Eject/Re-identify offered while a rip runs.
-	if df.releaseDriveState(drv.ID, state.DriveStateIdle) {
-		df.bc.Publish(state.Event{
-			Name:    "drive.changed",
-			Payload: map[string]any{"drive_id": drv.ID, "state": "idle"},
-		})
-	}
+	df.releaseDriveState(drv.ID, state.DriveStateIdle, disc.ID)
 }
 
 // persistDisc inserts a new disc row, or — when the drive already has a
@@ -304,24 +297,35 @@ func (df *discFlow) recordDriveError(driveID, errMsg string) {
 }
 
 // releaseDriveState writes the drive's terminal state for this handle()
-// invocation using a fresh background context, and reports whether the
-// transition actually happened. The identify ctx (df.identifyDur, 30s) is
-// cancelled the moment classify or identify times out, and ExecContext on the
-// original ctx then returns context.Canceled before the SQL runs — silently
-// leaving the drive stuck in `identifying` and locking the daemon out of every
-// later uevent on that drive. Always use a clean context for the cleanup write.
+// invocation using a fresh background context and, when the transition
+// happened, publishes drive.changed so the dashboard leaves "Identifying…".
+// Every exit path after the `identifying` announcement must call this. The
+// identify ctx (df.identifyDur) is cancelled the moment classify or identify
+// times out, and ExecContext on the original ctx then returns
+// context.Canceled before the SQL runs — silently leaving the drive stuck in
+// `identifying` and locking the daemon out of every later uevent on that
+// drive. Always use a clean context for the cleanup write.
 //
 // The write is a CAS scoped to `state = 'identifying'`: if a rip started on
 // this disc mid-identify (orchestrator set `ripping`), the release is a no-op
-// and returns false so the caller skips announcing a stale `idle`/`error`.
-func (df *discFlow) releaseDriveState(driveID string, st state.DriveState) bool {
+// and nothing is published — announcing a stale `idle` would offer
+// Eject/Re-identify while a rip runs. discID, when non-empty, is the disc
+// just persisted for this drive and rides along as current_disc_id.
+func (df *discFlow) releaseDriveState(driveID string, st state.DriveState, discID string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	released, err := df.store.ReleaseDriveFromIdentify(ctx, driveID, st)
 	if err != nil {
 		slog.Warn("disc-flow: release drive state", "err", err, "drive_id", driveID, "target_state", st)
 	}
-	return released
+	if !released {
+		return
+	}
+	payload := map[string]any{"drive_id": driveID, "state": string(st)}
+	if discID != "" {
+		payload["current_disc_id"] = discID
+	}
+	df.bc.Publish(state.Event{Name: "drive.changed", Payload: payload})
 }
 
 func (df *discFlow) findDriveByDevPath(ctx context.Context, dev string) (*state.Drive, error) {
