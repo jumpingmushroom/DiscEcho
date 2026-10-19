@@ -37,7 +37,6 @@ export const notifications = writable<Notification[]>([]);
 export const discs = writable<Record<string, Disc>>({});
 export const logs = writable<Record<string, LogLine[]>>({});
 export const liveStatus = writable<LiveStatus>('connecting');
-export const pendingDiscID = writable<string | null>(null);
 export const selectedJobID = writable<string | null>(null);
 export const stats = writable<Stats | undefined>(undefined);
 
@@ -199,7 +198,6 @@ export function handleSSEEvent(name: string, payload: unknown): void {
     case 'disc.detected': {
       const d = p.disc as Disc;
       discs.update((m) => ({ ...m, [d.id]: d }));
-      pendingDiscID.set(d.id);
       break;
     }
 
@@ -218,7 +216,6 @@ export function handleSSEEvent(name: string, payload: unknown): void {
         const { [id]: _drop, ...rest } = m;
         return rest;
       });
-      pendingDiscID.update((cur) => (cur === id ? null : cur));
       break;
     }
 
@@ -253,7 +250,6 @@ export function handleSSEEvent(name: string, payload: unknown): void {
     case 'job.created': {
       const j = p.job as Job;
       jobs.update((arr) => [j, ...arr.filter((x) => x.id !== j.id)]);
-      pendingDiscID.update((cur) => (cur === j.disc_id ? null : cur));
       scheduleStatsRefresh();
       break;
     }

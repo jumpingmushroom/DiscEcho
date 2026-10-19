@@ -7,7 +7,6 @@
     discs,
     jobs,
     manualIdentify,
-    pendingDiscID,
     skipDisc,
     operationMode,
     bootCodeCounts,
@@ -289,8 +288,6 @@
     skipping = true;
     cancelled = true;
     clearInterval(timer);
-    // Clearing pendingDiscID hides the legacy bottom-sheet path too.
-    pendingDiscID.update((cur) => (cur === liveDisc.id ? null : cur));
     try {
       await skipDisc(liveDisc.id);
       // disc.deleted SSE removes the row from the store; the

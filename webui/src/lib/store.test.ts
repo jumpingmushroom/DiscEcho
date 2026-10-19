@@ -8,7 +8,6 @@ import {
   discs,
   logs,
   liveStatus,
-  pendingDiscID,
   selectedJobID,
   selectedProfileID,
   notifications,
@@ -83,7 +82,6 @@ function reset() {
   discs.set({});
   logs.set({});
   liveStatus.set('connecting');
-  pendingDiscID.set(null);
 }
 
 describe('bootstrap', () => {
@@ -186,15 +184,13 @@ describe('handleSSEEvent', () => {
     expect(get(drives)[0].model).toBe(seedDrive.model);
   });
 
-  it('disc.detected stores disc and sets pendingDiscID', () => {
+  it('disc.detected stores disc', () => {
     handleSSEEvent('disc.detected', { disc: seedDisc });
     expect(get(discs)['disc-1']).toEqual(seedDisc);
-    expect(get(pendingDiscID)).toBe('disc-1');
   });
 
   it('disc.identified replaces disc with full candidates', () => {
     discs.set({ 'disc-1': { ...seedDisc, candidates: [] } });
-    pendingDiscID.set('disc-1');
     handleSSEEvent('disc.identified', { disc: seedDisc, candidates: seedDisc.candidates });
     expect(get(discs)['disc-1'].candidates).toHaveLength(1);
   });
@@ -253,11 +249,9 @@ describe('handleSSEEvent', () => {
     expect(d.metadata_json).toBe('{"scan":{"titles":[]}}');
   });
 
-  it('job.created prepends and clears pendingDiscID for matching disc', () => {
-    pendingDiscID.set('disc-1');
+  it('job.created prepends the job', () => {
     handleSSEEvent('job.created', { job: seedJob });
     expect(get(jobs)).toEqual([seedJob]);
-    expect(get(pendingDiscID)).toBeNull();
   });
 
   it('job.progress merges by id without losing other fields', () => {

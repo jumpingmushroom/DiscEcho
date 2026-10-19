@@ -103,18 +103,6 @@ export interface Candidate {
   runtime_seconds?: number;
 }
 
-export interface HistoryRow {
-  job: Job;
-  disc: Disc;
-}
-
-export interface HistoryResponse {
-  rows: HistoryRow[];
-  total: number;
-  limit: number;
-  offset: number;
-}
-
 export interface JobDetailResponse {
   job: Job;
   disc: Disc;
@@ -309,30 +297,6 @@ export interface IntegrationTestResult {
   error?: string;
   http_status?: number;
 }
-
-// SSE event types
-export type SSEEvent =
-  | { event: 'drive.changed'; data: { drive: Drive } }
-  | { event: 'disc.detected'; data: { disc: Disc } }
-  | { event: 'disc.identified'; data: { disc: Disc; candidates: Candidate[] } }
-  | { event: 'job.created'; data: { job: Job } }
-  | {
-      event: 'job.step';
-      data: { job_id: string; step: StepID; state: JobStepState; notes?: Record<string, unknown> };
-    }
-  | {
-      event: 'job.progress';
-      data: { job_id: string; step: StepID; pct: number; speed: string; eta_seconds: number };
-    }
-  | { event: 'job.substep'; data: { job_id: string; substep: string } }
-  | {
-      event: 'job.log';
-      data: { job_id: string; t: string; step?: StepID | ''; level: LogLevel; message: string };
-    }
-  | { event: 'job.done'; data: { job_id: string } }
-  | { event: 'job.failed'; data: { job_id: string; error?: string; state?: 'cancelled' } }
-  | { event: 'state.snapshot'; data: SnapshotPayload }
-  | { event: 'integrations.changed'; data: { name: IntegrationName; source: IntegrationSource } };
 
 export interface DiscHistoryRow {
   disc: Disc;

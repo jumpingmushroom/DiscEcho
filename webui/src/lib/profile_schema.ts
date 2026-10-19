@@ -171,18 +171,6 @@ export const HDR_PIPELINE_LABELS: Record<string, string> = {
   strip: 'Strip HDR',
 };
 
-// DRIVE_POLICIES mirrors daemon/api/profile_schema.go DrivePolicies.
-// "drv-N" pins to a specific drive id (the UI also accepts whatever
-// drive ids are currently attached).
-export const DRIVE_POLICIES: ReadonlyArray<string> = ['any', 'drv-1', 'drv-2', 'drv-3'];
-
-export const DRIVE_POLICY_LABELS: Record<string, string> = {
-  any: 'Any available',
-  'drv-1': 'Pin to drv-1',
-  'drv-2': 'Pin to drv-2',
-  'drv-3': 'Pin to drv-3',
-};
-
 // DISC_TYPE_ENGINES mirrors daemon/api/profile_schema.go DiscTypeEngines:
 // the curated allow-list of engines per disc type. The first entry is the
 // recommended default the editor pre-fills when a disc type is chosen.
