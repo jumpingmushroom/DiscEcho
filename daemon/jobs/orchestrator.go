@@ -329,7 +329,21 @@ func (o *Orchestrator) waitForSpoolCapacity(driveID, jobID string) bool {
 // still idle at these points (ripping is set only after all lookups), so
 // no drive-state reset is needed. Uses a fresh context because the
 // per-job ctx may already be cancelled on the caller's path.
-func (o *Orchestrator) failEarly(jobID string, cause error) {
+//
+// A Cancel landing after runJob registers its cancel func makes these
+// store calls fail with context.Canceled; that is a user cancel, so the
+// job is recorded cancelled rather than failed.
+func (o *Orchestrator) failEarly(ctx context.Context, jobID string, cause error) {
+	if ctx.Err() != nil {
+		if uerr := o.cfg.Store.UpdateJobState(context.Background(), jobID, state.JobStateCancelled, ""); uerr != nil {
+			slog.Error("orchestrator: mark cancelled (early)", "id", jobID, "err", uerr)
+		}
+		o.cfg.Broadcaster.Publish(state.Event{
+			Name:    "job.failed",
+			Payload: map[string]any{"job_id": jobID, "state": "cancelled"},
+		})
+		return
+	}
 	if uerr := o.cfg.Store.UpdateJobState(context.Background(), jobID, state.JobStateFailed, cause.Error()); uerr != nil {
 		slog.Error("orchestrator: mark failed (early)", "id", jobID, "err", uerr)
 	}
@@ -343,6 +357,14 @@ func (o *Orchestrator) failEarly(jobID string, cause error) {
 func (o *Orchestrator) runJob(jobID string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	o.mu.Lock()
+	if o.queues == nil {
+		// Close ran after the worker popped this item but before its
+		// cancel was registered, so Close could not cancel it. Leave the
+		// job queued; startup crash-recovery flips it to interrupted.
+		o.mu.Unlock()
+		cancel()
+		return
+	}
 	o.cancels[jobID] = cancel
 	o.mu.Unlock()
 	defer func() {
@@ -355,7 +377,7 @@ func (o *Orchestrator) runJob(jobID string) {
 	job, err := o.cfg.Store.GetJob(ctx, jobID)
 	if err != nil {
 		slog.Error("orchestrator: get job", "id", jobID, "err", err)
-		o.failEarly(jobID, err)
+		o.failEarly(ctx, jobID, err)
 		return
 	}
 	if job.State == state.JobStateCancelled {
@@ -369,33 +391,31 @@ func (o *Orchestrator) runJob(jobID string) {
 	disc, err := o.cfg.Store.GetDisc(ctx, job.DiscID)
 	if err != nil {
 		slog.Error("orchestrator: get disc", "id", jobID, "err", err)
-		o.failEarly(jobID, err)
+		o.failEarly(ctx, jobID, err)
 		return
 	}
 	drv, err := o.cfg.Store.GetDrive(ctx, job.DriveID)
 	if err != nil {
 		slog.Error("orchestrator: get drive", "id", jobID, "err", err)
-		o.failEarly(jobID, err)
+		o.failEarly(ctx, jobID, err)
 		return
 	}
 	prof, err := o.cfg.Store.GetProfile(ctx, job.ProfileID)
 	if err != nil {
 		slog.Error("orchestrator: get profile", "id", jobID, "err", err)
-		o.failEarly(jobID, err)
+		o.failEarly(ctx, jobID, err)
 		return
 	}
 	handler, ok := o.cfg.Pipelines.Get(disc.Type)
 	if !ok {
-		err := fmt.Errorf("no handler for %s", disc.Type)
-		_ = o.cfg.Store.UpdateJobState(ctx, jobID, state.JobStateFailed, err.Error())
-		o.cfg.Broadcaster.Publish(state.Event{Name: "job.failed", Payload: map[string]any{"job_id": jobID}})
+		o.failEarly(ctx, jobID, fmt.Errorf("no handler for %s", disc.Type))
 		return
 	}
 
 	// Transition: queued → running
 	if err := o.cfg.Store.UpdateJobState(ctx, jobID, state.JobStateRunning, ""); err != nil {
 		slog.Error("orchestrator: state running", "id", jobID, "err", err)
-		o.failEarly(jobID, err)
+		o.failEarly(ctx, jobID, err)
 		return
 	}
 	if err := o.cfg.Store.UpdateDriveState(ctx, drv.ID, state.DriveStateRipping); err != nil {

@@ -293,3 +293,106 @@ func waitJobState(store *state.Store, id string, want state.JobState, timeout ti
 	j, _ := store.GetJob(context.Background(), id)
 	return errors.New("timeout waiting for state " + string(want) + " (got " + string(j.State) + ")")
 }
+
+func createQueuedJob(t *testing.T, store *state.Store) *state.Job {
+	t.Helper()
+	drv, disc, prof := seedJobInputs(t, store)
+	job := &state.Job{DiscID: disc.ID, DriveID: drv.ID, ProfileID: prof.ID, State: state.JobStateQueued}
+	if err := store.CreateJob(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	return job
+}
+
+// TestOrchestrator_FailEarly_CancelledCtxRecordsCancelled: a Cancel landing
+// after runJob registers its cancel func makes the pre-flight store calls
+// fail with context.Canceled. That must be recorded as cancelled, not as a
+// FAILED job with "context canceled".
+func TestOrchestrator_FailEarly_CancelledCtxRecordsCancelled(t *testing.T) {
+	store, bc, _ := openOrch(t)
+	defer bc.Close()
+	o := jobs.NewOrchestrator(jobs.OrchestratorConfig{
+		Store: store, Broadcaster: bc, Pipelines: pipelines.NewRegistry(),
+	})
+	t.Cleanup(o.Close)
+	job := createQueuedJob(t, store)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	o.FailEarly(ctx, job.ID, context.Canceled)
+
+	got, err := store.GetJob(context.Background(), job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != state.JobStateCancelled || got.ErrorMessage != "" {
+		t.Errorf("got state=%q err=%q, want cancelled with no error", got.State, got.ErrorMessage)
+	}
+}
+
+// TestOrchestrator_RunJobAfterClose_LeavesQueued: a worker that popped an
+// item just before Close must not start the handler (Close could not cancel
+// it) — the job stays queued for startup crash-recovery.
+func TestOrchestrator_RunJobAfterClose_LeavesQueued(t *testing.T) {
+	store, bc, h := openOrch(t)
+	defer bc.Close()
+	reg := pipelines.NewRegistry()
+	reg.Register(h)
+	o := jobs.NewOrchestrator(jobs.OrchestratorConfig{
+		Store: store, Broadcaster: bc, Pipelines: reg,
+	})
+	job := createQueuedJob(t, store)
+
+	o.Close()
+	o.RunJob(job.ID)
+
+	got, err := store.GetJob(context.Background(), job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != state.JobStateQueued {
+		t.Errorf("state = %q, want queued", got.State)
+	}
+	if h.calls != 0 {
+		t.Errorf("handler ran %d times after Close", h.calls)
+	}
+}
+
+// TestOrchestrator_NoHandler_FailedEventCarriesError: the missing-handler
+// path goes through failEarly, so the job.failed payload includes "error".
+func TestOrchestrator_NoHandler_FailedEventCarriesError(t *testing.T) {
+	store, bc, _ := openOrch(t)
+	defer bc.Close()
+	o := jobs.NewOrchestrator(jobs.OrchestratorConfig{
+		Store: store, Broadcaster: bc, Pipelines: pipelines.NewRegistry(),
+	})
+	t.Cleanup(o.Close)
+	job := createQueuedJob(t, store)
+	events, unsub := bc.Subscribe(16)
+	defer unsub()
+
+	o.RunJob(job.ID)
+
+	got, err := store.GetJob(context.Background(), job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != state.JobStateFailed || got.ErrorMessage == "" {
+		t.Fatalf("got state=%q err=%q, want failed with message", got.State, got.ErrorMessage)
+	}
+	for {
+		select {
+		case ev := <-events:
+			if ev.Name != "job.failed" {
+				continue
+			}
+			p, _ := ev.Payload.(map[string]any)
+			if s, _ := p["error"].(string); s == "" {
+				t.Errorf("job.failed payload missing error: %v", p)
+			}
+			return
+		case <-time.After(time.Second):
+			t.Fatal("no job.failed event")
+		}
+	}
+}
