@@ -74,6 +74,72 @@ func (h *Handlers) StartDisc(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "disc already has an active job")
 		return
 	}
+
+	// Network work (TMDB / MusicBrainz / IGDB, up to the long route
+	// timeout) runs before taking startMu so a slow upstream can't block
+	// Start/Scan on every other drive. Nothing is written until the
+	// authoritative guard below passes.
+	var (
+		picked     *state.Candidate
+		metaID     string
+		runtimeSec int
+		overlay    = map[string]any{}
+	)
+	if req.CandidateIndex >= 0 && req.CandidateIndex < len(disc.Candidates) {
+		c := disc.Candidates[req.CandidateIndex]
+		picked = &c
+		// Pick the source-appropriate ID so the chosen candidate's
+		// identity actually persists. MBID for MusicBrainz, TMDBID
+		// for TMDB (movie/TV), IGDBID for game discs.
+		switch {
+		case c.MBID != "":
+			metaID = c.MBID
+		case c.TMDBID > 0:
+			metaID = strconv.Itoa(c.TMDBID)
+		case c.IGDBID > 0:
+			metaID = strconv.Itoa(c.IGDBID)
+		default:
+			// Redump / DuckStation / BootCodeIndex candidates carry no
+			// MBID/TMDBID/IGDBID — the disc's stable ID is the boot code
+			// already on disc.MetadataID. Preserve it; clobbering to ""
+			// breaks (drive_id, metadata_id) dedup (a spurious udev
+			// re-identify then spawns a duplicate disc row) and disables the
+			// post-rip Redump MD5 verify.
+			metaID = disc.MetadataID
+		}
+		// If the picked candidate is a TMDB movie, fetch its runtime
+		// from `/movie/{id}` so the DVD pipeline can sanity-check the
+		// scanned title duration. Best-effort.
+		if c.MediaType == "movie" && c.TMDBID > 0 && h.TMDB != nil {
+			if rt, err := h.TMDB.MovieRuntime(r.Context(), c.TMDBID); err == nil && rt > 0 {
+				runtimeSec = rt
+			}
+		}
+		// Extended pane metadata for the picked candidate so
+		// disc.metadata_json is ready before the first SSE snapshot.
+		// Best-effort: a failure here doesn't block the rip.
+		if blob, err := h.fetchExtendedMetadata(r.Context(), disc, &c); err == nil && blob != "" {
+			_ = json.Unmarshal([]byte(blob), &overlay)
+		}
+	}
+	// User-picked title IDs go into metadata_json so the rip handler
+	// reads them at runtime. Skipped when the list is empty so the
+	// default auto-pick path stays unchanged.
+	if len(req.TitleIDs) > 0 {
+		overlay["selected_title_ids"] = req.TitleIDs
+		if req.Season > 0 {
+			overlay["selected_season"] = req.Season
+		}
+		// Resolve TMDB episode names for the picked map so the rip
+		// handler can render the canonical `Show - S##E## - Episode
+		// Title` naming without re-fetching from TMDB. Best-effort:
+		// a TMDB error or empty season yields a number-only map so
+		// the handler still gets the right S##E## naming.
+		if len(req.EpisodeMap) > 0 && req.Season > 0 && h.TMDB != nil {
+			overlay["selected_title_episodes"] = h.resolveEpisodeMap(r.Context(), disc, req.Season, req.EpisodeMap)
+		}
+	}
+
 	// Authoritative duplicate guard. The fast-path check above isn't
 	// atomic with Submit, so two requests racing within that window
 	// both pass it. Re-check under startMu — held across Submit — so
@@ -94,87 +160,36 @@ func (h *Handlers) StartDisc(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Promote chosen candidate by mutating the in-memory disc; the
-	// orchestrator only re-reads disc metadata, not candidate index, so
-	// this carries the user choice into the pipeline. M1.2 may persist
-	// the choice back to the DB; for M1.1 the orchestrator's job row is
-	// the source of truth once submitted.
-	if req.CandidateIndex >= 0 && req.CandidateIndex < len(disc.Candidates) {
-		c := disc.Candidates[req.CandidateIndex]
-		// Pick the source-appropriate ID so the chosen candidate's
-		// identity actually persists. MBID for MusicBrainz, TMDBID
-		// for TMDB (movie/TV), IGDBID for game discs.
-		var metaID string
-		switch {
-		case c.MBID != "":
-			metaID = c.MBID
-		case c.TMDBID > 0:
-			metaID = strconv.Itoa(c.TMDBID)
-		case c.IGDBID > 0:
-			metaID = strconv.Itoa(c.IGDBID)
-		default:
-			// Redump / DuckStation / BootCodeIndex candidates carry no
-			// MBID/TMDBID/IGDBID — the disc's stable ID is the boot code
-			// already on disc.MetadataID. Preserve it; clobbering to ""
-			// breaks (drive_id, metadata_id) dedup (a spurious udev
-			// re-identify then spawns a duplicate disc row) and disables the
-			// post-rip Redump MD5 verify.
-			metaID = disc.MetadataID
-		}
+	if picked != nil {
 		// Persist the chosen identity. The orchestrator re-reads the
 		// disc row inside Submit, so without this the user choice is
 		// dropped and the pipeline runs on the original auto-identified
 		// candidate.
-		if err := h.Store.UpdateDiscMetadata(r.Context(), disc.ID, c.Title, c.Year, c.Source, metaID); err != nil {
+		if err := h.Store.UpdateDiscMetadata(r.Context(), disc.ID, picked.Title, picked.Year, picked.Source, metaID); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		// If the picked candidate is a TMDB movie, fetch its runtime
-		// from `/movie/{id}` so the DVD pipeline can sanity-check the
-		// scanned title duration. Best-effort: a failure here logs
-		// (via the error path) but doesn't block the rip.
-		if c.MediaType == "movie" && c.TMDBID > 0 && h.TMDB != nil {
-			if rt, err := h.TMDB.MovieRuntime(r.Context(), c.TMDBID); err == nil && rt > 0 {
-				_ = h.Store.UpdateDiscRuntime(r.Context(), disc.ID, rt)
-			}
-		}
-		// Persist the extended pane metadata for the picked candidate so
-		// disc.metadata_json is ready before the first SSE snapshot — the
-		// pane renders rich data on first paint. Best-effort: a failure
-		// here doesn't block the rip.
-		if blob, err := h.fetchExtendedMetadata(r.Context(), disc, &c); err == nil && blob != "" {
-			_ = h.Store.UpdateDiscMetadataBlob(r.Context(), disc.ID, blob)
+		if runtimeSec > 0 {
+			_ = h.Store.UpdateDiscRuntime(r.Context(), disc.ID, runtimeSec)
 		}
 	}
-
-	// Persist the user-picked title IDs into the disc's metadata_json
-	// so the rip handler reads them at runtime. Cleared on next
-	// identify (when a fresh disc is inserted into the same drive)
-	// via the existing UpdateDiscMetadataBlob path. Skipped when the
-	// list is empty so the default auto-pick path stays unchanged.
-	if len(req.TitleIDs) > 0 {
-		merged := map[string]any{}
-		if disc.MetadataJSON != "" && disc.MetadataJSON != "{}" {
-			_ = json.Unmarshal([]byte(disc.MetadataJSON), &merged)
+	if len(overlay) > 0 {
+		// Merge into the current blob (re-read now, not the copy loaded
+		// at the top) so scan results and IGDB enrichment written in the
+		// meantime survive.
+		cur, err := h.Store.GetDisc(r.Context(), disc.ID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
 		}
-		merged["selected_title_ids"] = req.TitleIDs
-		if req.Season > 0 {
-			merged["selected_season"] = req.Season
+		blob, err := mergeMetadataBlob(cur.MetadataJSON, overlay)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
 		}
-		// Resolve TMDB episode names for the picked map so the rip
-		// handler can render the canonical `Show - S##E## - Episode
-		// Title` naming without re-fetching from TMDB. Best-effort:
-		// a TMDB error or empty season yields a number-only map so
-		// the handler still gets the right S##E## naming.
-		if len(req.EpisodeMap) > 0 && req.Season > 0 && h.TMDB != nil {
-			merged["selected_title_episodes"] = h.resolveEpisodeMap(r.Context(), disc, req.Season, req.EpisodeMap)
-		}
-		body, err := json.Marshal(merged)
-		if err == nil {
-			if err := h.Store.UpdateDiscMetadataBlob(r.Context(), disc.ID, string(body)); err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
-				return
-			}
+		if err := h.Store.UpdateDiscMetadataBlob(r.Context(), disc.ID, blob); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
 		}
 	}
 
@@ -250,6 +265,10 @@ func (h *Handlers) ScanDisc(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "orchestrator not configured")
 		return
 	}
+	// Same startMu as StartDisc: a racing Start + Scan must not both pass
+	// the active-job check and queue two drive-bound jobs.
+	h.startMu.Lock()
+	defer h.startMu.Unlock()
 	hasActive, err := h.Store.DiscHasActiveJob(r.Context(), id)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -376,6 +395,26 @@ func (h *Handlers) resolveEpisodeMap(ctx context.Context, disc *state.Disc, seas
 		out[strconv.Itoa(titleID)] = entry
 	}
 	return out
+}
+
+// mergeMetadataBlob overlays keys onto a disc's metadata_json, keeping
+// every key the overlay doesn't set (scan results, IGDB enrichment, ...).
+// A malformed existing blob is replaced rather than failing the caller.
+func mergeMetadataBlob(existing string, overlay map[string]any) (string, error) {
+	merged := map[string]any{}
+	if existing != "" {
+		if err := json.Unmarshal([]byte(existing), &merged); err != nil || merged == nil {
+			merged = map[string]any{}
+		}
+	}
+	for k, v := range overlay {
+		merged[k] = v
+	}
+	body, err := json.Marshal(merged)
+	if err != nil {
+		return "", err
+	}
+	return string(body), nil
 }
 
 // DeleteDisc removes a disc row by id. Used by the dashboard's Skip

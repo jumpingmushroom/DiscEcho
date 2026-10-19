@@ -55,7 +55,8 @@ type Handlers struct {
 	NVENCAvailable bool
 
 	// startMu serializes the "no active job?" check against job
-	// submission in StartDisc. Two POST /discs/{id}/start requests can
+	// submission in StartDisc and ScanDisc. Held only for that check +
+	// Submit, never across upstream network calls. Two POST /discs/{id}/start requests can
 	// arrive within milliseconds for the same disc (the dashboard
 	// mounts both the mobile and desktop component trees, each with
 	// its own auto-confirm timer); without this lock both pass the
