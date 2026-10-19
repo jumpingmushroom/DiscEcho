@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os/exec"
 
@@ -69,9 +68,3 @@ func (m *Metaflac) EmbedFrontCover(ctx context.Context, flacPath, imagePath stri
 	}
 	return nil
 }
-
-// missingPathError lets tests recognise the binary-missing case without
-// reaching into exec.LookPath internals. Currently unused beyond
-// errors.Is(ErrToolNotInstalled); kept to make the intent explicit if
-// the API ever grows finer-grained errors.
-var _ = errors.Is
