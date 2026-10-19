@@ -216,6 +216,16 @@ func (w *redumperWatch) noteProgress(pct float64, now time.Time) {
 	}
 }
 
+// notePhase restarts stall tracking at a phase boundary (DUMP → REFINE →
+// SPLIT …): each phase reports its own percent from ~0, so comparing it
+// against the previous phase's ~100% would never count as progress.
+func (w *redumperWatch) notePhase(now time.Time) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.lastPct = 0
+	w.lastProgressAt = now
+}
+
 // abortReason returns a non-empty remediation tip when the rip should be
 // killed, else "".
 func (w *redumperWatch) abortReason(now time.Time) string {
@@ -252,6 +262,11 @@ type redumperWatchSink struct {
 func (s redumperWatchSink) Progress(pct float64, speed string, etaSeconds int) {
 	s.watch.noteProgress(pct, redumperNow())
 	s.Sink.Progress(pct, speed, etaSeconds)
+}
+
+func (s redumperWatchSink) SubStep(name string) {
+	s.watch.notePhase(redumperNow())
+	s.Sink.SubStep(name)
 }
 
 func (s redumperWatchSink) Log(level state.LogLevel, format string, args ...any) {
@@ -319,7 +334,7 @@ var (
 func ParseRedumperProgress(r io.Reader, sink Sink) {
 	drainAfterScan(r, func(scanner *bufio.Scanner) {
 		scanner.Split(splitCROrLF)
-		state := newRedumperRate()
+		rate := newRedumperRate()
 		var legacySpeed string
 		for scanner.Scan() {
 			line := strings.TrimSpace(scanner.Text())
@@ -331,10 +346,12 @@ func ParseRedumperProgress(r io.Reader, sink Sink) {
 			// updates immediately, then forward the line to the log tail.
 			if m := redumperPhaseRE.FindStringSubmatch(line); m != nil {
 				sink.SubStep(m[1])
+				// Each phase restarts its percent; re-anchor the ETA baseline.
+				rate = newRedumperRate()
 				if len(line) > 400 {
 					line = line[:400]
 				}
-				sink.Log(stateLogLevelInfoConst, "redumper: %s", line)
+				sink.Log(state.LogLevelInfo, "redumper: %s", line)
 				continue
 			}
 
@@ -353,11 +370,11 @@ func ParseRedumperProgress(r io.Reader, sink Sink) {
 				now := redumperNow()
 				speed := legacySpeed
 				if lbaMatch != nil {
-					if s := state.observeLBA(cur, now); s != "" {
+					if s := rate.observeLBA(cur, now); s != "" {
 						speed = s
 					}
 				}
-				eta := state.observePercent(pct, now)
+				eta := rate.observePercent(pct, now)
 				sink.Progress(pct, speed, eta)
 			}
 
@@ -378,18 +395,13 @@ func ParseRedumperProgress(r io.Reader, sink Sink) {
 			if len(line) > 400 {
 				line = line[:400]
 			}
-			sink.Log(stateLogLevelInfoConst, "redumper: %s", line)
+			sink.Log(state.LogLevelInfo, "redumper: %s", line)
 		}
 	})
 }
 
 // redumperNow is a package var so tests can substitute a deterministic clock.
 var redumperNow = func() time.Time { return time.Now() }
-
-// stateLogLevelInfoConst aliases the state.LogLevelInfo constant. Pulled
-// out into a var so the import stays in one place and tests can reference
-// the same constant without a circular import.
-var stateLogLevelInfoConst = state.LogLevelInfo
 
 // redumperRateTracker derives speed (MB/s) and ETA seconds from a stream
 // of LBA + percent samples. Zero-value is unusable; call newRedumperRate.

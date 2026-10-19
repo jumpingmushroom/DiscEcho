@@ -103,3 +103,57 @@ func TestRedumperWatchSink_CountsAndForwards(t *testing.T) {
 		t.Error("watch should have tripped on the forwarded audio lines")
 	}
 }
+
+// A phase change (DUMP → REFINE) restarts the percent near 0. The watch must
+// treat the new phase's progress as forward progress rather than comparing it
+// with DUMP's ~100% and tripping the stall timeout mid-REFINE.
+func TestRedumperWatchSink_PhaseChangeResetsStall(t *testing.T) {
+	start := time.Unix(1000, 0)
+	now := start
+	redumperNow = func() time.Time { return now }
+	t.Cleanup(func() { redumperNow = func() time.Time { return time.Now() } })
+
+	w := newRedumperWatch(start)
+	ws := redumperWatchSink{Sink: &watchTestSink{}, watch: w}
+
+	ws.Progress(99, "", 0)
+	now = start.Add(time.Minute)
+	ws.SubStep("REFINE")
+	for i := 1; i <= 3; i++ {
+		now = start.Add(time.Duration(i) * (redumperStallTimeout - time.Minute))
+		ws.Progress(float64(i*10), "", 0)
+	}
+	if r := w.abortReason(now.Add(time.Minute)); r != "" {
+		t.Fatalf("advancing REFINE progress tripped the watchdog: %q", r)
+	}
+}
+
+// The ETA baseline re-anchors at each phase marker, so REFINE's ETA comes
+// from REFINE's own rate rather than DUMP's start time and percent.
+func TestParseRedumperProgress_PhaseResetsETA(t *testing.T) {
+	start := time.Unix(1000, 0)
+	times := []time.Time{
+		start,                        // DUMP 0%
+		start.Add(100 * time.Second), // DUMP 50%
+		start.Add(200 * time.Second), // REFINE 0% (baseline)
+		start.Add(210 * time.Second), // REFINE 50%
+	}
+	i := 0
+	redumperNow = func() time.Time { t := times[i]; i++; return t }
+	t.Cleanup(func() { redumperNow = func() time.Time { return time.Now() } })
+
+	input := "*** DUMP (time check: 0s)\n[  0%]\n[ 50%]\n*** REFINE (time check: 200s)\n[  0%]\n[ 50%]\n"
+	sink := &etaSink{}
+	ParseRedumperProgress(strings.NewReader(input), sink)
+
+	if got := sink.etas[len(sink.etas)-1]; got != 10 {
+		t.Errorf("REFINE ETA = %d, want 10 (anchored at REFINE start); all=%v", got, sink.etas)
+	}
+}
+
+type etaSink struct {
+	watchTestSink
+	etas []int
+}
+
+func (s *etaSink) Progress(_ float64, _ string, eta int) { s.etas = append(s.etas, eta) }
