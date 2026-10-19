@@ -14,9 +14,9 @@ func TestBootCodeIndex_LoadAndLookup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	idx, err := identify.LoadBootCodeFile(state.DiscTypePS2, raw)
-	if err != nil {
-		t.Fatalf("LoadBootCodeFile: %v", err)
+	idx := identify.NewBootCodeIndex()
+	if err := idx.MergeFile(state.DiscTypePS2, raw); err != nil {
+		t.Fatalf("MergeFile: %v", err)
 	}
 
 	t.Run("hit returns entry", func(t *testing.T) {
@@ -56,8 +56,8 @@ func TestBootCodeIndex_MultiSystemMerge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	idx, err := identify.LoadBootCodeFile(state.DiscTypePS2, ps2)
-	if err != nil {
+	idx := identify.NewBootCodeIndex()
+	if err := idx.MergeFile(state.DiscTypePS2, ps2); err != nil {
 		t.Fatal(err)
 	}
 	psxJSON := []byte(`{"system":"PSX","source":"test","entries":{"SCUS_944.61":{"title":"Final Fantasy VII (Disc 1)","region":"USA","year":1997,"cover_url":"https://example.com/ff7.jpg"}}}`)

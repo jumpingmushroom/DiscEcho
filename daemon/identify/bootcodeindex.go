@@ -51,17 +51,6 @@ func NewBootCodeIndex() *BootCodeIndex {
 	}
 }
 
-// LoadBootCodeFile parses raw JSON for a single system and returns a
-// new BootCodeIndex containing it. Convenience for the single-system case;
-// production startup uses LoadAllEmbedded.
-func LoadBootCodeFile(system state.DiscType, raw []byte) (*BootCodeIndex, error) {
-	idx := NewBootCodeIndex()
-	if err := idx.MergeFile(system, raw); err != nil {
-		return nil, err
-	}
-	return idx, nil
-}
-
 // MergeFile adds entries from one JSON file under the given system key.
 // Returns an error if the file's declared system disagrees with system
 // (defensive against loader/file mismatches).
