@@ -13,7 +13,7 @@
   import { formatBytes } from '$lib/format';
   import { formatDuration } from '$lib/time';
   import { pushToast } from '$lib/toasts';
-  import type { Job } from '$lib/wire';
+  import { TERMINAL_JOB_STATES, type Job } from '$lib/wire';
 
   $: id = $page.params.id;
 
@@ -40,9 +40,7 @@
   $: liveJob = $jobs.find((j) => j.id === id);
   $: job = liveJob ?? localJob;
   $: disc = job ? $discs[job.disc_id] : undefined;
-  $: isTerminal =
-    job !== undefined &&
-    (['done', 'failed', 'cancelled', 'interrupted'] as const).includes(job.state as never);
+  $: isTerminal = job !== undefined && TERMINAL_JOB_STATES.includes(job.state);
   $: profileName =
     job !== undefined ? ($profiles.find((p) => p.id === job.profile_id)?.name ?? '') : '';
   $: driveLabel =

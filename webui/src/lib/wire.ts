@@ -36,6 +36,14 @@ export type JobState =
   | 'cancelled'
   | 'interrupted';
 
+// Mirrors the daemon's terminal-state SQL filter in state/store.go.
+export const TERMINAL_JOB_STATES: ReadonlyArray<JobState> = [
+  'done',
+  'failed',
+  'cancelled',
+  'interrupted',
+];
+
 export type StepID =
   | 'detect'
   | 'identify'

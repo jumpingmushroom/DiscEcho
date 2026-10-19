@@ -8,16 +8,9 @@
   import StatsRow from './StatsRow.svelte';
   import AwaitingDecisionList from '../AwaitingDecisionList.svelte';
   import { lastEncodingDiscForDrive } from '$lib/discLifecycle';
-  import type { Job } from '$lib/wire';
+  import { TERMINAL_JOB_STATES } from '$lib/wire';
 
-  const TERMINAL_STATES: ReadonlyArray<Job['state']> = [
-    'done',
-    'failed',
-    'cancelled',
-    'interrupted',
-  ];
-
-  $: activeJobs = $jobs.filter((j) => !TERMINAL_STATES.includes(j.state));
+  $: activeJobs = $jobs.filter((j) => !TERMINAL_JOB_STATES.includes(j.state));
   // Split active jobs by kind so the rip queue (per-drive) and the
   // encode queue (global compute pool) render in separate cards. The
   // user understands at a glance which side the bottleneck is on.

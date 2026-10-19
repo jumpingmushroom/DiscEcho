@@ -8,16 +8,9 @@
   import DriveCard from './DriveCard.svelte';
   import QueuedRow from './QueuedRow.svelte';
   import { lastEncodingDiscForDrive } from '$lib/discLifecycle';
-  import type { Job } from '$lib/wire';
+  import { TERMINAL_JOB_STATES } from '$lib/wire';
 
-  const TERMINAL_STATES: ReadonlyArray<Job['state']> = [
-    'done',
-    'failed',
-    'cancelled',
-    'interrupted',
-  ];
-
-  $: activeJobs = $jobs.filter((j) => !TERMINAL_STATES.includes(j.state));
+  $: activeJobs = $jobs.filter((j) => !TERMINAL_JOB_STATES.includes(j.state));
   // Per-drive rip queue and global encode queue render as separate
   // sections; legacy / monolithic jobs without an explicit kind
   // default to 'rip'.
