@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jumpingmushroom/DiscEcho/daemon/state"
@@ -76,17 +77,24 @@ func (h *Handlers) EjectDrive(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "drive has no dev_path")
 		return
 	}
-	if err := h.Store.UpdateDriveState(r.Context(), drv.ID, state.DriveStateEjecting); err != nil {
+	// State writes outlive the request: a client disconnect or route
+	// timeout cancelling r.Context() would otherwise fail the restore-to-
+	// idle write and strand the drive in `ejecting`.
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
+	defer cancel()
+	if err := h.Store.UpdateDriveState(wctx, drv.ID, state.DriveStateEjecting); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	if err := h.Ejector(r.Context(), drv.DevPath); err != nil {
 		// Restore idle so a failed eject doesn't leave the UI stuck.
-		_ = h.Store.UpdateDriveState(r.Context(), drv.ID, state.DriveStateIdle)
+		if uerr := h.Store.UpdateDriveState(wctx, drv.ID, state.DriveStateIdle); uerr != nil {
+			slog.Warn("eject: restore drive idle", "err", uerr, "drive_id", drv.ID)
+		}
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if err := h.Store.UpdateDriveState(r.Context(), drv.ID, state.DriveStateIdle); err != nil {
+	if err := h.Store.UpdateDriveState(wctx, drv.ID, state.DriveStateIdle); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -95,7 +103,7 @@ func (h *Handlers) EjectDrive(w http.ResponseWriter, r *http.Request) {
 	// phantom card after eject. Discs with job history are kept — failed/
 	// cancelled rows preserve retry intent in AwaitingDecisionList. Errors
 	// here are non-fatal: the eject itself already succeeded.
-	DropOrphanDiscOnDrive(r.Context(), h.Store, h.Broadcaster, drv.ID)
+	DropOrphanDiscOnDrive(wctx, h.Store, h.Broadcaster, drv.ID)
 	if h.Broadcaster != nil {
 		h.Broadcaster.Publish(state.Event{
 			Name:    "drive.changed",

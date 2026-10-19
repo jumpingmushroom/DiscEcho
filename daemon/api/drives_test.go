@@ -139,6 +139,29 @@ func TestEjectDrive_EjectorFailureRestoresIdle(t *testing.T) {
 	}
 }
 
+// Regression: a client disconnect / route timeout cancelled the request
+// context mid-eject, so the restore-to-idle write failed and the drive
+// stayed stuck in `ejecting`.
+func TestEjectDrive_CancelledRequestStillRestoresIdle(t *testing.T) {
+	h := apitestServer(t)
+	d := seedDrive(t, h)
+	ctx, cancel := context.WithCancel(context.Background())
+	h.Ejector = func(ectx context.Context, _ string) error {
+		cancel()
+		return ectx.Err()
+	}
+	r := chi.NewRouter()
+	r.Post("/api/drives/{id}/eject", h.EjectDrive)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/drives/"+d.ID+"/eject", nil).WithContext(ctx)
+	r.ServeHTTP(httptest.NewRecorder(), req)
+
+	got, _ := h.Store.GetDrive(context.Background(), d.ID)
+	if got.State != state.DriveStateIdle {
+		t.Errorf("state after cancelled eject = %s, want idle", got.State)
+	}
+}
+
 func TestEjectDrive_DropsOrphanDiscBoundToDrive(t *testing.T) {
 	h := apitestServer(t)
 	d := seedDrive(t, h)
