@@ -481,8 +481,13 @@ func (h *Handler) moveOutputs(tmpdir string, disc *state.Disc, prof *state.Profi
 		if err != nil {
 			return moved, fmt.Errorf("render template: %w", err)
 		}
-		if filepath.Ext(rel) == "" {
+		switch {
+		case filepath.Ext(rel) == "":
 			rel += ext
+		case ext == ".cue":
+			// The track template ends in .flac; a cue sheet must keep
+			// its own extension or it lands as a bogus FLAC.
+			rel = strings.TrimSuffix(rel, filepath.Ext(rel)) + ext
 		}
 		dst := filepath.Join(h.deps.LibraryRoot, rel)
 		if err := pipelines.AtomicMove(src, dst); err != nil {

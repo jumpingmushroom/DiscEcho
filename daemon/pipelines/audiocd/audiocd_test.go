@@ -64,6 +64,9 @@ type fakeWhipper struct {
 	// observedArgs records the most recent argv passed to Run, so the
 	// offset-arg tests can assert on `-o <N>`.
 	observedArgs []string
+	// cue, if non-empty, is the cue-sheet filename written alongside
+	// the tracks (real whipper writes `<Artist> - <Album>.cue`).
+	cue string
 }
 
 func (f *fakeWhipper) Name() string { return "whipper" }
@@ -86,6 +89,9 @@ func (f *fakeWhipper) Run(_ context.Context, args []string, _ map[string]string,
 		}
 		_ = os.WriteFile(filepath.Join(dir, fname), []byte("fake"), 0o644)
 		sink.Progress(float64(tr.num)/float64(len(f.tracks))*100, "10×", 5)
+	}
+	if f.cue != "" {
+		_ = os.WriteFile(filepath.Join(dir, f.cue), []byte("FILE"), 0o644)
 	}
 	sink.Log(state.LogLevelInfo, "whipper: all tracks ripped")
 	return nil
@@ -349,6 +355,34 @@ func TestAudioCD_Run_MovesNestedWhipperOutput(t *testing.T) {
 	paths, _ := moveNotes["paths"].([]string)
 	if len(paths) != 2 {
 		t.Errorf("move notes paths: want 2, got %v", paths)
+	}
+}
+
+// The cue sheet goes through the track template (which ends in .flac);
+// it must keep its .cue extension rather than land as a fake FLAC.
+func TestAudioCD_Run_CueKeepsExtension(t *testing.T) {
+	libRoot := t.TempDir()
+	whip := &fakeWhipper{tracks: []trackInfo{{num: 1, title: "A"}}, cue: "Artist - Album.cue"}
+	reg := tools.NewRegistry()
+	reg.Register(whip)
+	reg.Register(tools.NewMockTool("apprise", nil))
+	reg.Register(tools.NewMockTool("eject", nil))
+	h := audiocd.New(audiocd.Deps{
+		Tools: reg, LibraryRoot: libRoot, WorkRoot: t.TempDir(),
+		LibraryProbe: func(string) error { return nil },
+	})
+	disc := &state.Disc{ID: "disc-cue", Type: state.DiscTypeAudioCD, Title: "Album", Year: 2000}
+	prof := &state.Profile{
+		DiscType: state.DiscTypeAudioCD, Engine: "whipper", Format: "FLAC",
+		OutputPathTemplate: `{{.Album}}/{{printf "%02d" .TrackNumber}} - {{.Title}}.flac`,
+	}
+	if err := h.Run(context.Background(), &state.Drive{ID: "drv-1", DevPath: "/dev/sr0"}, disc, prof, testutil.NewRecordingSink()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	cues, _ := filepath.Glob(filepath.Join(libRoot, "Album", "*.cue"))
+	flacs, _ := filepath.Glob(filepath.Join(libRoot, "Album", "*.flac"))
+	if len(cues) != 1 || len(flacs) != 1 {
+		t.Errorf("want 1 cue + 1 flac, got cues=%v flacs=%v", cues, flacs)
 	}
 }
 
