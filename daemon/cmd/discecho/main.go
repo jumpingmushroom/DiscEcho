@@ -547,6 +547,7 @@ func main() {
 		identifyDur: 120 * time.Second,
 	}
 	apiH.Reclassify = df.HandleManual
+	apiH.EnrichGameDisc = df.enrichGameDiscFromIGDB
 	go func() {
 		if err := drive.Watch(ctx, df.handle); err != nil {
 			slog.Error("udev watcher exited", "err", err)

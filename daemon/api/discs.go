@@ -747,8 +747,46 @@ func (h *Handlers) forceReidentify(w http.ResponseWriter, r *http.Request, disc 
 		disc.Year = fresh.Year
 		disc.MetadataProvider = fresh.MetadataProvider
 		disc.MetadataID = fresh.MetadataID
+		if err := h.mergeFreshBlob(ctx, disc, fresh.MetadataJSON); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
 	}
 	h.finishReidentify(w, ctx, disc, cands)
+	h.enrichGameDisc(disc)
+}
+
+// mergeFreshBlob persists a re-identify pass's metadata_json, merged into
+// the disc's current blob so unrelated keys (scan results, enrichment)
+// survive, and mirrors the result onto disc for the response payload.
+// Mirrors discflow's reuseDiscRow, which also keeps the fresh blob.
+func (h *Handlers) mergeFreshBlob(ctx context.Context, disc *state.Disc, freshJSON string) error {
+	overlay := map[string]any{}
+	if freshJSON == "" || json.Unmarshal([]byte(freshJSON), &overlay) != nil || len(overlay) == 0 {
+		return nil
+	}
+	cur, err := h.Store.GetDisc(ctx, disc.ID)
+	if err != nil {
+		return err
+	}
+	blob, err := mergeMetadataBlob(cur.MetadataJSON, overlay)
+	if err != nil {
+		return err
+	}
+	if err := h.Store.UpdateDiscMetadataBlob(ctx, disc.ID, blob); err != nil {
+		return err
+	}
+	disc.MetadataJSON = blob
+	return nil
+}
+
+// enrichGameDisc kicks off the same async IGDB enrichment discflow runs
+// after identify (cover/summary/genres used by notifications). No-op when
+// the hook isn't wired or the disc isn't a game.
+func (h *Handlers) enrichGameDisc(disc *state.Disc) {
+	if h.EnrichGameDisc != nil && IsGameDisc(disc.Type) {
+		go h.EnrichGameDisc(disc.ID, disc.Type, disc.Title)
+	}
 }
 
 // claimDriveForReidentify CAS-claims the drive for an API-driven
@@ -899,11 +937,16 @@ func (h *Handlers) SetDiscType(w http.ResponseWriter, r *http.Request) {
 		disc.Year = fresh.Year
 		disc.MetadataProvider = fresh.MetadataProvider
 		disc.MetadataID = fresh.MetadataID
+		if err := h.mergeFreshBlob(ctx, disc, fresh.MetadataJSON); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
 	}
 	if cands == nil {
 		cands = []state.Candidate{}
 	}
 	h.finishReidentify(w, ctx, disc, cands)
+	h.enrichGameDisc(disc)
 }
 
 // finishReidentify persists metadata + candidates, publishes

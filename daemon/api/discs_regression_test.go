@@ -93,6 +93,76 @@ func TestStartDisc_MergesMetadataBlob(t *testing.T) {
 	}
 }
 
+// freshIdentifyStub returns a fixed identify result with a metadata blob.
+type freshIdentifyStub struct {
+	stubDiscHandlerForType
+	fresh *state.Disc
+}
+
+func (s *freshIdentifyStub) Identify(context.Context, *state.Drive) (*state.Disc, []state.Candidate, error) {
+	return s.fresh, nil, nil
+}
+
+// Regression: SetDiscType (and forceReidentify, same tail) merged
+// title/year/provider/id from the fresh identify but dropped its
+// metadata_json and never triggered IGDB enrichment.
+func TestSetDiscType_PersistsFreshBlobAndEnriches(t *testing.T) {
+	reg := pipelines.NewRegistry()
+	reg.Register(&freshIdentifyStub{
+		stubDiscHandlerForType: stubDiscHandlerForType{dt: state.DiscTypePSX},
+		fresh: &state.Disc{Type: state.DiscTypePSX, Title: "Game", MetadataID: "SLUS-00001",
+			MetadataJSON: `{"system":"Sony PlayStation","serial":"SLUS-00001"}`},
+	})
+	h := apitestServer(t)
+	h.Pipelines = reg
+	type call struct {
+		id    string
+		dt    state.DiscType
+		title string
+	}
+	enriched := make(chan call, 1)
+	h.EnrichGameDisc = func(id string, dt state.DiscType, title string) { enriched <- call{id, dt, title} }
+
+	drv := seedDrive(t, h)
+	disc := seedDiscOfType(t, h, drv.ID, state.DiscTypeData)
+	ctx := context.Background()
+	if err := h.Store.UpdateDiscMetadataBlob(ctx, disc.ID, `{"scan":{"titles":[]}}`); err != nil {
+		t.Fatal(err)
+	}
+
+	r := chi.NewRouter()
+	r.Post("/api/discs/{id}/type", h.SetDiscType)
+	req := httptest.NewRequest(http.MethodPost, "/api/discs/"+disc.ID+"/type",
+		bytes.NewReader(mustJSON(t, map[string]any{"type": "PSX"})))
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
+	}
+
+	got, err := h.Store.GetDisc(ctx, disc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var blob map[string]any
+	if err := json.Unmarshal([]byte(got.MetadataJSON), &blob); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"scan", "system", "serial"} {
+		if _, ok := blob[k]; !ok {
+			t.Errorf("metadata_json missing %q: %s", k, got.MetadataJSON)
+		}
+	}
+	select {
+	case c := <-enriched:
+		if c.id != disc.ID || c.dt != state.DiscTypePSX || c.title != "Game" {
+			t.Errorf("enrich called with %+v", c)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("IGDB enrichment not triggered")
+	}
+}
+
 // scanningStub is a gated TitleScanner so ScanDisc can submit scan jobs.
 type scanningStub struct{ stubDiscHandler }
 

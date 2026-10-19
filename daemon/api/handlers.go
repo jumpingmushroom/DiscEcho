@@ -49,6 +49,11 @@ type Handlers struct {
 	// Nil disables the endpoint (returns 503).
 	Reclassify func(bus string)
 
+	// EnrichGameDisc runs the async IGDB cover/summary enrichment discflow
+	// does after identify, so API re-identify / type override get it too.
+	// Wired in main.go to discFlow.enrichGameDiscFromIGDB. Nil disables it.
+	EnrichGameDisc func(discID string, dt state.DiscType, title string)
+
 	// NVENCAvailable is set at boot by tools.ProbeNVENC. It controls
 	// the "GPU transcoding" Settings row and is threaded into the
 	// DVD-Video / BDMV pipeline Deps (in main.go).
