@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/pilebones/go-udev/netlink"
 )
 
 // TestSuperviseWatch_RestartsAfterExit is the regression for the
@@ -78,5 +80,23 @@ func TestSuperviseWatch_StopsOnContextCancel(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	if calls.Load() != settled {
 		t.Errorf("superviseWatch kept calling watch after ctx cancel: %d -> %d", settled, calls.Load())
+	}
+}
+
+// TestTranslate_UsesSharedDecoder: the netlink path must decode the same
+// way ParseUevent does (DEVNAME /dev/ prefix stripped, keys lifted).
+func TestTranslate_UsesSharedDecoder(t *testing.T) {
+	ev := translate(netlink.UEvent{
+		Action: netlink.CHANGE,
+		Env: map[string]string{
+			"SUBSYSTEM":         "block",
+			"DEVNAME":           "/dev/sr0",
+			"DEVTYPE":           "disk",
+			"ID_CDROM":          "1",
+			"DISK_MEDIA_CHANGE": "1",
+		},
+	})
+	if ev.Action != "change" || ev.DevName != "sr0" || ev.DevType != "disk" || !ev.IsOpticalMediaChange() {
+		t.Fatalf("unexpected translate result: %+v", ev)
 	}
 }

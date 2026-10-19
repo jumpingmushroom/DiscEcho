@@ -22,14 +22,23 @@ func ParseUevent(payload string) (Uevent, bool) {
 	}
 	// Normalise: kernel uses \x00 separators, tests use \n.
 	payload = strings.ReplaceAll(payload, "\x00", "\n")
-	lines := strings.Split(payload, "\n")
-	ev := Uevent{Properties: make(map[string]string, 8)}
-	for _, line := range lines {
+	props := make(map[string]string, 8)
+	for _, line := range strings.Split(payload, "\n") {
 		if line == "" || !strings.Contains(line, "=") {
 			continue
 		}
 		k, v, _ := strings.Cut(line, "=")
-		ev.Properties[k] = v
+		props[k] = v
+	}
+	return ueventFromProperties(props), true
+}
+
+// ueventFromProperties lifts the well-known keys out of a uevent's
+// property map. Shared by ParseUevent and the netlink watcher so both
+// decode identically.
+func ueventFromProperties(props map[string]string) Uevent {
+	ev := Uevent{Properties: props}
+	for k, v := range props {
 		switch k {
 		case "ACTION":
 			ev.Action = v
@@ -46,7 +55,7 @@ func ParseUevent(payload string) (Uevent, bool) {
 			ev.DevType = v
 		}
 	}
-	return ev, true
+	return ev
 }
 
 // IsOpticalMediaChange reports whether the event represents a

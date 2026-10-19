@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
 	"github.com/pilebones/go-udev/netlink"
@@ -92,22 +91,11 @@ func watchOnce(ctx context.Context, onMediaChange func(Uevent)) error {
 }
 
 func translate(raw netlink.UEvent) Uevent {
-	ev := Uevent{
-		Action:     string(raw.Action),
-		Properties: make(map[string]string, len(raw.Env)),
-	}
+	props := make(map[string]string, len(raw.Env))
 	for k, v := range raw.Env {
-		ev.Properties[k] = v
-		switch k {
-		case "DEVPATH":
-			ev.DevPath = v
-		case "SUBSYSTEM":
-			ev.Subsystem = v
-		case "DEVNAME":
-			ev.DevName = strings.TrimPrefix(v, "/dev/")
-		case "DEVTYPE":
-			ev.DevType = v
-		}
+		props[k] = v
 	}
+	ev := ueventFromProperties(props)
+	ev.Action = string(raw.Action)
 	return ev
 }
