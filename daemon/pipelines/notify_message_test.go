@@ -4,9 +4,20 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jumpingmushroom/DiscEcho/daemon/state"
 )
+
+func TestTruncate_RuneSafe(t *testing.T) {
+	got := truncate(strings.Repeat("é", 10), 5)
+	if !utf8.ValidString(got) || got != strings.Repeat("é", 5)+"…" {
+		t.Errorf("truncate split a multi-byte rune: %q", got)
+	}
+	if got := truncate("short", 5); got != "short" {
+		t.Errorf("no-op truncate: got %q", got)
+	}
+}
 
 func jobWithMove(out int64, paths []string, ripNotes map[string]any) *state.Job {
 	start := time.Now().Add(-90 * time.Second)

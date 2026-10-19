@@ -497,11 +497,14 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
+// truncate caps s at n runes (not bytes) so a multi-byte character is
+// never split into invalid UTF-8.
 func truncate(s string, n int) string {
-	if len(s) <= n {
+	r := []rune(s)
+	if len(r) <= n {
 		return s
 	}
-	return s[:n] + "…"
+	return string(r[:n]) + "…"
 }
 
 // mdEscape escapes the Markdown control characters most likely to appear in a
