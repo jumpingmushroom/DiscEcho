@@ -1235,3 +1235,43 @@ func TestDVD_Run_MakeMKVPlusHandBrake_Series(t *testing.T) {
 
 // Compile-time assertion that DVD satisfies SplittableHandler.
 var _ pipelines.SplittableHandler = (*dvdvideo.Handler)(nil)
+
+// Picked title IDs must come from the rip engine's own numbering:
+// MakeMKV IDs are 0-based, HandBrake's 1-based, so a MakeMKV-engine
+// profile must scan via MakeMKV.
+func TestDVD_ScanTitles_EngineAware(t *testing.T) {
+	mk := &fakeMakeMKV{scanTitles: []tools.MakeMKVTitle{{ID: 0, DurationSec: 7200}}}
+	hb := &fakeHandBrake{scanTitles: []tools.HandBrakeTitle{{Number: 1, DurationSeconds: 7200}}}
+	h := dvdvideo.New(dvdvideo.Deps{MakeMKVScanner: mk, HandBrakeScanner: hb})
+	drv := &state.Drive{ID: "drv-1", DevPath: "/dev/sr0"}
+
+	for _, tc := range []struct {
+		engine string
+		wantID int
+	}{
+		{"MakeMKV", 0},
+		{"MakeMKV+HandBrake", 0},
+		{"HandBrake", 1},
+	} {
+		got, err := h.ScanTitles(context.Background(), drv, nil, &state.Profile{Engine: tc.engine}, testutil.NewRecordingSink())
+		if err != nil {
+			t.Fatalf("%s: ScanTitles: %v", tc.engine, err)
+		}
+		if len(got) != 1 || got[0].ID != tc.wantID {
+			t.Errorf("%s: want title id %d, got %+v", tc.engine, tc.wantID, got)
+		}
+	}
+}
+
+func TestDVD_ScanTitles_FailureNotFollowedByDone(t *testing.T) {
+	h := dvdvideo.New(dvdvideo.Deps{})
+	sink := testutil.NewRecordingSink()
+	if _, err := h.ScanTitles(context.Background(), &state.Drive{DevPath: "/dev/sr0"}, nil, &state.Profile{Engine: "MakeMKV"}, sink); err == nil {
+		t.Fatal("want error with no scanner configured")
+	}
+	for _, ev := range sink.Events {
+		if ev.Kind == testutil.EventDone {
+			t.Errorf("failed scan must not emit step done; events=%+v", sink.Events)
+		}
+	}
+}

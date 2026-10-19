@@ -857,23 +857,60 @@ func (h *Handler) createWorkDir(discID string) (string, error) {
 	return pipelines.CreateWorkDir(h.deps.WorkRoot, "dvd", discID)
 }
 
-// ScanTitles implements pipelines.TitleScanner: enumerate titles via
-// HandBrake direct-against-device (no dvdbackup mirror needed — that
-// would add 5+ minutes for a feature that just wants the title list).
-// Brief (~10s), drive-bound, doesn't eject.
-func (h *Handler) ScanTitles(ctx context.Context, drv *state.Drive, _ *state.Disc, _ *state.Profile, sink pipelines.EventSink) ([]pipelines.TitleInfo, error) {
+// ScanTitles implements pipelines.TitleScanner: enumerate titles
+// direct-against-device with the profile's rip engine. Title IDs must
+// come from the tool that rips them — MakeMKV IDs are 0-based and omit
+// short titles, HandBrake's are 1-based IFO numbers — so picked IDs
+// line up with what runRipMakeMKV / the HandBrake encode select on.
+// Drive-bound, doesn't eject.
+func (h *Handler) ScanTitles(ctx context.Context, drv *state.Drive, _ *state.Disc, prof *state.Profile, sink pipelines.EventSink) ([]pipelines.TitleInfo, error) {
 	sink.OnStepStart(state.StepIdentify)
-	defer sink.OnStepDone(state.StepIdentify, nil)
-
-	if h.deps.HandBrakeScanner == nil {
-		err := errors.New("dvdvideo: HandBrakeScanner not configured")
+	var (
+		out []pipelines.TitleInfo
+		err error
+	)
+	if engineUsesMakeMKV(prof) {
+		out, err = h.scanTitlesMakeMKV(ctx, drv, sink)
+	} else {
+		out, err = h.scanTitlesHandBrake(ctx, drv, sink)
+	}
+	if err != nil {
 		sink.OnStepFailed(state.StepIdentify, err)
 		return nil, err
+	}
+	sink.OnStepDone(state.StepIdentify, nil)
+	return out, nil
+}
+
+func (h *Handler) scanTitlesMakeMKV(ctx context.Context, drv *state.Drive, sink pipelines.EventSink) ([]pipelines.TitleInfo, error) {
+	if h.deps.MakeMKVScanner == nil {
+		return nil, errors.New("dvdvideo: MakeMKVScanner not configured")
+	}
+	sink.OnLog(state.LogLevelInfo, "MakeMKV: scanning %s for titles", drv.DevPath)
+	titles, err := h.deps.MakeMKVScanner.Scan(ctx, drv.DevPath, pipelines.NewStepSink(sink, state.StepIdentify))
+	if err != nil {
+		return nil, fmt.Errorf("makemkv scan: %w", err)
+	}
+	out := make([]pipelines.TitleInfo, 0, len(titles))
+	for _, t := range titles {
+		out = append(out, pipelines.TitleInfo{
+			ID:           t.ID,
+			DurationSec:  t.DurationSec,
+			ChapterCount: t.Chapters,
+			SourceFile:   t.SourceFile,
+			SizeBytes:    t.SizeBytes,
+		})
+	}
+	return out, nil
+}
+
+func (h *Handler) scanTitlesHandBrake(ctx context.Context, drv *state.Drive, sink pipelines.EventSink) ([]pipelines.TitleInfo, error) {
+	if h.deps.HandBrakeScanner == nil {
+		return nil, errors.New("dvdvideo: HandBrakeScanner not configured")
 	}
 	sink.OnLog(state.LogLevelInfo, "HandBrake: scanning %s for titles", drv.DevPath)
 	titles, err := h.deps.HandBrakeScanner.Scan(ctx, drv.DevPath)
 	if err != nil {
-		sink.OnStepFailed(state.StepIdentify, err)
 		return nil, fmt.Errorf("handbrake scan: %w", err)
 	}
 	out := make([]pipelines.TitleInfo, 0, len(titles))
