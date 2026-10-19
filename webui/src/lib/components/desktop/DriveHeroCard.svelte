@@ -121,7 +121,7 @@
   // until the full pipeline completes. Hidden when the encoding disc IS
   // the primary disc — its progress is already shown above.
   $: encodingDisc = lastEncodingDiscForDrive(drive, $discs, $jobs);
-  $: showEncodingChip = !!(encodingDisc && disc && encodingDisc.id !== disc.id);
+  $: showEncodingChip = !!encodingDisc && encodingDisc.id !== disc?.id;
   $: encodingJob = encodingDisc ? activeTranscodeJob(encodingDisc, $jobs) : undefined;
 </script>
 

@@ -210,6 +210,33 @@ describe('DriveHeroCard', () => {
       expect(queryByTestId('encoding-chip')).not.toBeNull();
     });
 
+    it('renders the chip when the drive is empty (encoding disc ejected)', () => {
+      const priorDisc: Disc = {
+        id: 'd-old',
+        type: 'DVD',
+        title: 'Volume Three',
+        candidates: [],
+        created_at: '2026-05-19T10:00:00Z',
+        drive_id: 'd1',
+        lifecycle_state: 'encoding',
+      };
+      const transcodeJob: Job = {
+        id: 'j-tr',
+        disc_id: 'd-old',
+        drive_id: 'd1',
+        profile_id: 'p1',
+        state: 'running',
+        kind: 'transcode',
+        progress: 42,
+        active_step: 'transcode',
+        created_at: '2026-05-19T10:10:00Z',
+      };
+      discs.set({ 'd-old': priorDisc });
+      jobs.set([transcodeJob]);
+      const { queryByTestId } = render(DriveHeroCard, { drive: idleDrive });
+      expect(queryByTestId('encoding-chip')).not.toBeNull();
+    });
+
     it('does NOT render the chip when no prior disc is encoding', () => {
       const newDisc: Disc = {
         id: 'd-new',

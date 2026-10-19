@@ -58,7 +58,7 @@
   // rendered as a SIBLING of the polymorphic link wrapper because it
   // contains <button>s, which can't legally appear inside an <a>.
   $: encodingDisc = lastEncodingDiscForDrive(drive, $discs, $jobs);
-  $: showEncodingChip = !!(encodingDisc && disc && encodingDisc.id !== disc.id);
+  $: showEncodingChip = !!encodingDisc && encodingDisc.id !== disc?.id;
   $: encodingJob = encodingDisc ? activeTranscodeJob(encodingDisc, $jobs) : undefined;
 
   let actionBusy: 'cancel' | 'eject' | 'reid' | 'rerip' | null = null;
