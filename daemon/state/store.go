@@ -1126,30 +1126,12 @@ func (s *Store) hydrateJobSteps(ctx context.Context, jobs []Job) error {
 
 	byJob := make(map[string][]JobStep, len(jobs))
 	for rows.Next() {
-		var jobID, step, stateStr, startedStr, finishedStr, notesJSON string
-		var attempt int
-		if err := rows.Scan(&jobID, &step, &stateStr, &attempt, &startedStr, &finishedStr, &notesJSON); err != nil {
+		var jobID string
+		st, err := scanJobStep(rows, &jobID)
+		if err != nil {
 			return fmt.Errorf("hydrate steps scan: %w", err)
 		}
-		st := JobStep{
-			Step:         StepID(step),
-			State:        JobStepState(stateStr),
-			AttemptCount: attempt,
-		}
-		if st.StartedAt, err = parseTimePtr(startedStr); err != nil {
-			return fmt.Errorf("parse started_at: %w", err)
-		}
-		if st.FinishedAt, err = parseTimePtr(finishedStr); err != nil {
-			return fmt.Errorf("parse finished_at: %w", err)
-		}
-		if notesJSON != "" && notesJSON != "{}" {
-			var notes map[string]any
-			if err := json.Unmarshal([]byte(notesJSON), &notes); err != nil {
-				return fmt.Errorf("unmarshal notes_json: %w", err)
-			}
-			st.Notes = notes
-		}
-		byJob[jobID] = append(byJob[jobID], st)
+		byJob[jobID] = append(byJob[jobID], *st)
 	}
 	if err := rows.Err(); err != nil {
 		return err
@@ -1632,10 +1614,13 @@ func (s *Store) ListJobSteps(ctx context.Context, jobID string) ([]JobStep, erro
 	return out, rows.Err()
 }
 
-func scanJobStep(r rowScanner) (*JobStep, error) {
+// scanJobStep scans the step columns (step, state, attempt_count,
+// started_at, finished_at, notes_json); lead receives any columns the
+// query selects before them (hydrateJobSteps prepends job_id).
+func scanJobStep(r rowScanner, lead ...any) (*JobStep, error) {
 	var st JobStep
 	var step, stateStr, startedStr, finishedStr, notesJSON string
-	if err := r.Scan(&step, &stateStr, &st.AttemptCount, &startedStr, &finishedStr, &notesJSON); err != nil {
+	if err := r.Scan(append(lead, &step, &stateStr, &st.AttemptCount, &startedStr, &finishedStr, &notesJSON)...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -2563,15 +2548,11 @@ func retentionWhere(states []string, days, count int, now time.Time) (string, []
 		strings.Join(arms, " OR ") + ")", args
 }
 
-// retentionOrphanDiscSQL drops discs left with no job after a prune, but
-// keeps a drive's most-recent disc (the proxy for "still physically
-// inserted") so the awaiting-decision card doesn't point at a deleted row.
-// Verbatim guard from ClearHistory / DeleteJobAndOrphans — the old
-// PruneHistoryBefore omitted it (latent bug).
-const retentionOrphanDiscSQL = `
-	DELETE FROM discs
-	WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.disc_id = discs.id)
-	  AND (
+// notNewestDiscOfDriveSQL matches a discs row that is NOT its drive's
+// most-recent disc (the proxy for "still physically inserted"), or has no
+// drive at all. Every disc-pruning DELETE ANDs it in so the
+// awaiting-decision card never points at a deleted row.
+const notNewestDiscOfDriveSQL = `(
 	    discs.drive_id IS NULL OR discs.drive_id = ''
 	    OR EXISTS (
 	      SELECT 1 FROM discs d2
@@ -2579,6 +2560,13 @@ const retentionOrphanDiscSQL = `
 	        AND d2.created_at > discs.created_at
 	    )
 	  )`
+
+// retentionOrphanDiscSQL drops discs left with no job after a prune,
+// guarded by notNewestDiscOfDriveSQL.
+const retentionOrphanDiscSQL = `
+	DELETE FROM discs
+	WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.disc_id = discs.id)
+	  AND ` + notNewestDiscOfDriveSQL
 
 // jobHasChildSQL / jobHasLiveChildSQL match a jobs row (unaliased `jobs`)
 // that is the parent of a transcode child. parent_job_id is ON DELETE
@@ -2748,14 +2736,7 @@ func (s *Store) DeleteJobAndOrphans(ctx context.Context, jobID string) error {
 		DELETE FROM discs
 		WHERE id = ?
 		  AND NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.disc_id = discs.id)
-		  AND (
-		    discs.drive_id IS NULL OR discs.drive_id = ''
-		    OR EXISTS (
-		      SELECT 1 FROM discs d2
-		      WHERE d2.drive_id = discs.drive_id
-		        AND d2.created_at > discs.created_at
-		    )
-		  )`, discID); err != nil {
+		  AND `+notNewestDiscOfDriveSQL, discID); err != nil {
 		return fmt.Errorf("delete orphan disc: %w", err)
 	}
 
@@ -2801,14 +2782,7 @@ func (s *Store) ClearHistory(ctx context.Context) (int, error) {
 		  AND NOT EXISTS (
 		    SELECT 1 FROM jobs j WHERE j.disc_id = discs.id
 		      AND j.state IN ('queued','identifying','running','paused'))
-		  AND (
-		    discs.drive_id IS NULL OR discs.drive_id = ''
-		    OR EXISTS (
-		      SELECT 1 FROM discs d2
-		      WHERE d2.drive_id = discs.drive_id
-		        AND d2.created_at > discs.created_at
-		    )
-		  )`); err != nil {
+		  AND `+notNewestDiscOfDriveSQL); err != nil {
 		return 0, fmt.Errorf("delete history discs: %w", err)
 	}
 
