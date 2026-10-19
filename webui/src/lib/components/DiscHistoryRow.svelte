@@ -1,12 +1,12 @@
 <script lang="ts">
-  import type { DiscHistoryRow } from '$lib/wire';
+  import { TERMINAL_JOB_STATES, type DiscHistoryRow } from '$lib/wire';
   import { createEventDispatcher } from 'svelte';
   import LifecyclePill from './LifecyclePill.svelte';
   import DiscArt from './DiscArt.svelte';
   import DiscTypeBadge from './DiscTypeBadge.svelte';
   import { formatDuration } from '$lib/time';
   import { formatBytes } from '$lib/format';
-  import { jobs, startDisc, cancelJob } from '$lib/store';
+  import { jobs, startDisc, cancelJob, fetchJob } from '$lib/store';
   import { lastDoneJobForDisc } from './lastDoneJobForDisc';
   import { pushToast } from '$lib/toasts';
 
@@ -45,8 +45,17 @@
     busy = true;
     try {
       if (inFlight) {
-        const jobID = row.latest_transcode_job_id || row.latest_rip_job_id;
-        await cancelJob(jobID);
+        // latest_transcode_job_id can be a finished transcode from an
+        // earlier pass (e.g. during a re-rip), so cancel what is actually
+        // active. Active jobs are always in $jobs (the snapshot carries them all).
+        const active = $jobs
+          .filter((j) => j.disc_id === row.disc.id && !TERMINAL_JOB_STATES.includes(j.state))
+          .sort((a, b) => (a.created_at < b.created_at ? 1 : -1))[0];
+        if (!active) {
+          pushToast('error', 'No active job to stop');
+          return;
+        }
+        await cancelJob(active.id);
         return;
       }
       // Re-rip / Retry reuses the profile from the most recent done job
@@ -54,9 +63,14 @@
       // (lastDoneJobForDisc is the canonical helper per CLAUDE.md). Falls
       // back to the latest rip job's profile when no done job exists
       // (failed-only history → user wants to retry the same profile).
+      // $jobs only holds the recent finished jobs, so older rows fetch the
+      // latest rip job from the daemon.
       const lastDone = lastDoneJobForDisc($jobs, row.disc.id);
       const fallback = $jobs.find((j) => j.id === row.latest_rip_job_id);
-      const profileID = lastDone?.profile_id ?? fallback?.profile_id;
+      const profileID =
+        lastDone?.profile_id ??
+        fallback?.profile_id ??
+        (row.latest_rip_job_id ? (await fetchJob(row.latest_rip_job_id)).job.profile_id : '');
       if (!profileID) {
         pushToast('error', 'Cannot determine profile to re-rip with');
         return;

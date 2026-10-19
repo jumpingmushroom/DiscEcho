@@ -86,7 +86,32 @@ describe('DiscHistoryRow', () => {
     expect(startSpy).toHaveBeenCalledWith('d1', 'p1', 0);
   });
 
-  it('Stop calls cancelJob with the latest transcode id when in-flight', async () => {
+  it('Re-rip fetches the profile when the job has aged out of $jobs', async () => {
+    const fetchSpy = vi
+      .spyOn(store, 'fetchJob')
+      .mockResolvedValue({ job: { ...doneRipJob, profile_id: 'p-old' } } as never);
+    const startSpy = vi.spyOn(store, 'startDisc').mockResolvedValue({} as never);
+    const { getByTestId } = render(DiscHistoryRow, { props: { row: baseRow('done') } });
+    await fireEvent.click(getByTestId('disc-history-action'));
+    await vi.waitFor(() => expect(startSpy).toHaveBeenCalledWith('d1', 'p-old', 0));
+    expect(fetchSpy).toHaveBeenCalledWith('r1');
+  });
+
+  it('Stop cancels the active job, not a stale finished transcode', async () => {
+    jobs.set([
+      { ...doneRipJob, id: 't-old', kind: 'transcode', state: 'done' },
+      { ...doneRipJob, id: 'r2', state: 'running', created_at: '2026-05-20T08:00:00Z' },
+    ]);
+    const cancelSpy = vi.spyOn(store, 'cancelJob').mockResolvedValue(undefined);
+    const { getByTestId } = render(DiscHistoryRow, {
+      props: { row: baseRow('ripping', { latest_transcode_job_id: 't-old' }) },
+    });
+    await fireEvent.click(getByTestId('disc-history-action'));
+    expect(cancelSpy).toHaveBeenCalledWith('r2');
+  });
+
+  it('Stop calls cancelJob with the active transcode id when in-flight', async () => {
+    jobs.set([{ ...doneRipJob, id: 't1', kind: 'transcode', state: 'running' }]);
     const cancelSpy = vi.spyOn(store, 'cancelJob').mockResolvedValue(undefined);
     const { getByTestId } = render(DiscHistoryRow, {
       props: { row: baseRow('encoding', { latest_transcode_job_id: 't1' }) },
