@@ -78,7 +78,9 @@ func (d *DDRescue) Copy(ctx context.Context, devPath, outPath string, totalBytes
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start ddrescue: %w", err)
 	}
+	stderrDone := make(chan struct{})
 	go func() {
+		defer close(stderrDone)
 		drainAfterScan(stderr, func(scan *bufio.Scanner) {
 			for scan.Scan() {
 				line := scan.Text()
@@ -96,6 +98,8 @@ func (d *DDRescue) Copy(ctx context.Context, devPath, outPath string, totalBytes
 		scan.Split(splitCROrLF)
 		scanDDRescueOutput(scan, totalBytes, sink)
 	})
+	// os/exec: all pipe reads must finish before Wait, which closes the pipes.
+	<-stderrDone
 	if err := cmd.Wait(); err != nil {
 		return fmt.Errorf("ddrescue: %w", err)
 	}

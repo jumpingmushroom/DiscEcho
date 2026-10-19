@@ -92,15 +92,19 @@ func (d *DVDBackup) Mirror(ctx context.Context, devPath, outDir string, sink Sin
 	pollCtx, cancelPoll := context.WithCancel(ctx)
 	defer cancelPoll()
 
-	var wg sync.WaitGroup
-	wg.Add(3)
-	go func() { defer wg.Done(); parseDVDBackupStream(stdout, sink) }()
-	go func() { defer wg.Done(); parseDVDBackupStream(stderr, sink) }()
-	go func() { defer wg.Done(); pollProgress(pollCtx, outDir, totalBytes, sink) }()
+	pollDone := make(chan struct{})
+	go func() { defer close(pollDone); pollProgress(pollCtx, outDir, totalBytes, sink) }()
 
+	var readers sync.WaitGroup
+	readers.Add(2)
+	go func() { defer readers.Done(); parseDVDBackupStream(stdout, sink) }()
+	go func() { defer readers.Done(); parseDVDBackupStream(stderr, sink) }()
+
+	// os/exec: all pipe reads must finish before Wait, which closes the pipes.
+	readers.Wait()
 	waitErr := cmd.Wait()
-	cancelPoll() // stop the progress poll before we close the streams
-	wg.Wait()
+	cancelPoll()
+	<-pollDone
 
 	if waitErr != nil {
 		return "", fmt.Errorf("dvdbackup: %w", waitErr)
