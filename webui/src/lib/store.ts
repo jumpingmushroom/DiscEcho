@@ -63,9 +63,28 @@ export const selectedProfileID = writable<string | null>(null);
 
 // bootCodeCounts is keyed by DiscType ('PSX' | 'PS2' | 'SAT' | 'DC' | 'XBOX')
 // and reflects how many entries are loaded in the embedded boot-code maps.
-// Populated from /api/system when the daemon ships the field (Phase 8).
 // A value of 0 (or missing key) means auto-id is unavailable for that system.
-export const bootCodeCounts = writable<Record<string, number>>({});
+// null until loaded (loadBootCodeCounts or the Settings system panel), so
+// consumers can tell "unknown" from "none loaded".
+export const bootCodeCounts = writable<Record<string, number> | null>(null);
+
+let bootCodeCountsLoading = false;
+
+export async function loadBootCodeCounts(): Promise<void> {
+  if (get(bootCodeCounts) !== null || bootCodeCountsLoading) return;
+  bootCodeCountsLoading = true;
+  try {
+    const info = await apiGet<{ boot_code_counts?: Record<string, number> }>(
+      '/api/system/integrations',
+    );
+    // The daemon omits the field when no index is loaded.
+    bootCodeCounts.set(info.boot_code_counts ?? {});
+  } catch {
+    // Soft fail: counts stay unknown and the dat-file tip stays hidden.
+  } finally {
+    bootCodeCountsLoading = false;
+  }
+}
 
 // integrations is keyed by integration name. Lazily populated on first
 // fetch via fetchIntegration(); the SSE 'integrations.changed' event

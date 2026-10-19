@@ -457,7 +457,7 @@ describe('AwaitingDecisionCard Redump tip', () => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
     settings.set({});
-    bootCodeCounts.set({});
+    bootCodeCounts.set(null);
   });
 
   it('shows the dat-file tip when boot-code map is empty for this system', () => {
@@ -472,6 +472,23 @@ describe('AwaitingDecisionCard Redump tip', () => {
     };
     const { getByText } = render(AwaitingDecisionCard, { disc: ps2Disc });
     expect(getByText(/add a Redump dat-file for PS2/i)).toBeInTheDocument();
+  });
+
+  it('hides the tip and fetches the counts while they are unknown', () => {
+    bootCodeCounts.set(null);
+    const fetchSpy = vi.fn().mockReturnValue(new Promise(() => {}));
+    vi.stubGlobal('fetch', fetchSpy);
+    const ps2Disc: Disc = {
+      id: 'd3',
+      drive_id: 'drv1',
+      type: 'PS2',
+      title: '',
+      candidates: [],
+      created_at: new Date().toISOString(),
+    };
+    const { queryByText } = render(AwaitingDecisionCard, { disc: ps2Disc });
+    expect(queryByText(/add a Redump dat-file/i)).toBeNull();
+    expect(fetchSpy.mock.calls[0][0]).toBe('/api/system/integrations');
   });
 
   it('hides the tip when the boot-code map is loaded', () => {

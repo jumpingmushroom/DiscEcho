@@ -11,6 +11,7 @@
     skipDisc,
     operationMode,
     bootCodeCounts,
+    loadBootCodeCounts,
     setDiscType,
   } from '$lib/store';
   import type { Disc } from '$lib/wire';
@@ -60,6 +61,14 @@
   $: topConfidence = candidates[0]?.confidence ?? 0;
   $: selectedCandidate = candidates[selectedIndex] ?? candidates[0];
   $: isGameDisc = GAME_TYPES.some((t) => t.value === liveDisc.type);
+  $: if (isGameDisc && candidates.length === 0) void loadBootCodeCounts();
+  // Hidden while the counts are unknown so a failed/pending load doesn't
+  // claim the dat-file is missing.
+  $: showDatTip =
+    isGameDisc &&
+    candidates.length === 0 &&
+    $bootCodeCounts !== null &&
+    ($bootCodeCounts[liveDisc.type] ?? 0) === 0;
   // BDMV/UHD/DVD are the only disc types whose handlers implement
   // TitleScanner. Hide the Pick titles… affordance for everything else
   // so audio CDs / game discs / DATA discs don't show a button that
@@ -420,7 +429,7 @@
         {:else}
           <div class="mt-1 text-[11px] text-warn">No match found · search manually</div>
         {/if}
-        {#if isGameDisc && candidates.length === 0 && ($bootCodeCounts[liveDisc.type] ?? 0) === 0}
+        {#if showDatTip}
           <div class="mt-2 text-[11px] text-text-3">
             Tip: add a Redump dat-file for {liveDisc.type} to
             <code class="rounded bg-surface-2 px-1"
