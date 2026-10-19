@@ -29,8 +29,9 @@ func (s *Store) DeleteDiscIfNoJobs(ctx context.Context, id string) (bool, error)
 }
 
 // DeleteOrphanDiscOnDrive atomically deletes the most-recent disc bound to
-// driveID that has no job history (same selection as OrphanDiscOnDrive) and
-// returns its id. Returns "" + nil when nothing matched.
+// driveID that has no job history and returns its id. Used by the eject
+// paths so Drive.CurrentDiscID stops resolving to a phantom disc after
+// the user ejects without ripping. Returns "" + nil when nothing matched.
 func (s *Store) DeleteOrphanDiscOnDrive(ctx context.Context, driveID string) (string, error) {
 	if driveID == "" {
 		return "", nil

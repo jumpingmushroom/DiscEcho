@@ -375,13 +375,13 @@ func TestStore_ListDiscHistory(t *testing.T) {
 	}
 }
 
-func TestStore_OrphanDiscOnDrive_ReturnsDiscWithNoJobs(t *testing.T) {
+func TestStore_DeleteOrphanDiscOnDrive_ReturnsDiscWithNoJobs(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	drv := newDrive(t, s, "/dev/sr0")
 	d := newDisc(t, s, drv)
 
-	got, err := s.OrphanDiscOnDrive(ctx, drv.ID)
+	got, err := s.DeleteOrphanDiscOnDrive(ctx, drv.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,7 +390,7 @@ func TestStore_OrphanDiscOnDrive_ReturnsDiscWithNoJobs(t *testing.T) {
 	}
 }
 
-func TestStore_OrphanDiscOnDrive_SkipsDiscsWithJobHistory(t *testing.T) {
+func TestStore_DeleteOrphanDiscOnDrive_SkipsDiscsWithJobHistory(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	drv := newDrive(t, s, "/dev/sr0")
@@ -410,7 +410,7 @@ func TestStore_OrphanDiscOnDrive_SkipsDiscsWithJobHistory(t *testing.T) {
 		}
 	}
 
-	got, err := s.OrphanDiscOnDrive(ctx, drv.ID)
+	got, err := s.DeleteOrphanDiscOnDrive(ctx, drv.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -419,7 +419,7 @@ func TestStore_OrphanDiscOnDrive_SkipsDiscsWithJobHistory(t *testing.T) {
 	}
 }
 
-func TestStore_OrphanDiscOnDrive_PicksMostRecent(t *testing.T) {
+func TestStore_DeleteOrphanDiscOnDrive_PicksMostRecent(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	drv := newDrive(t, s, "/dev/sr0")
@@ -428,7 +428,7 @@ func TestStore_OrphanDiscOnDrive_PicksMostRecent(t *testing.T) {
 	time.Sleep(2 * time.Millisecond)
 	newer := newDisc(t, s, drv)
 
-	got, err := s.OrphanDiscOnDrive(ctx, drv.ID)
+	got, err := s.DeleteOrphanDiscOnDrive(ctx, drv.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,11 +437,11 @@ func TestStore_OrphanDiscOnDrive_PicksMostRecent(t *testing.T) {
 	}
 }
 
-func TestStore_OrphanDiscOnDrive_NoDiscReturnsEmpty(t *testing.T) {
+func TestStore_DeleteOrphanDiscOnDrive_NoDiscReturnsEmpty(t *testing.T) {
 	s := openStore(t)
 	drv := newDrive(t, s, "/dev/sr0")
 
-	got, err := s.OrphanDiscOnDrive(context.Background(), drv.ID)
+	got, err := s.DeleteOrphanDiscOnDrive(context.Background(), drv.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -450,9 +450,9 @@ func TestStore_OrphanDiscOnDrive_NoDiscReturnsEmpty(t *testing.T) {
 	}
 }
 
-func TestStore_OrphanDiscOnDrive_EmptyDriveID(t *testing.T) {
+func TestStore_DeleteOrphanDiscOnDrive_EmptyDriveID(t *testing.T) {
 	s := openStore(t)
-	got, err := s.OrphanDiscOnDrive(context.Background(), "")
+	got, err := s.DeleteOrphanDiscOnDrive(context.Background(), "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -393,8 +393,11 @@ func testIGDB(ctx context.Context, body map[string]string, endpoints IGDBTestEnd
 		return integrationTestResult{OK: false, Error: "token response missing access_token"}
 	}
 
-	gamesReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, gamesURL,
+	gamesReq, err := http.NewRequestWithContext(ctx, http.MethodPost, gamesURL,
 		strings.NewReader("fields name; limit 1;"))
+	if err != nil {
+		return integrationTestResult{OK: false, Error: err.Error()}
+	}
 	gamesReq.Header.Set("Authorization", "Bearer "+tokenBody.AccessToken)
 	gamesReq.Header.Set("Client-ID", clientID)
 	gamesReq.Header.Set("Accept", "application/json")

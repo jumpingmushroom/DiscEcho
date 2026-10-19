@@ -542,23 +542,6 @@ func (s *Store) UpdateDiscRuntime(ctx context.Context, id string, runtimeSec int
 	return nil
 }
 
-// DiscHasAnyJob reports whether any job (in any state) references the
-// disc. Used by the Skip / delete affordance to refuse removing discs
-// that already have job history — a delete would leave those job rows
-// pointing at a non-existent disc_id.
-func (s *Store) DiscHasAnyJob(ctx context.Context, discID string) (bool, error) {
-	if discID == "" {
-		return false, nil
-	}
-	var n int
-	err := s.db.Conn().QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM jobs WHERE disc_id = ?`, discID).Scan(&n)
-	if err != nil {
-		return false, err
-	}
-	return n > 0, nil
-}
-
 // DiscHasActiveJob reports whether the disc currently has a job in any
 // non-terminal state (queued / identifying / running / paused). Used by
 // POST /api/discs/{id}/start to refuse a duplicate start when a previous
@@ -583,8 +566,8 @@ func (s *Store) DiscHasActiveJob(ctx context.Context, discID string) (bool, erro
 }
 
 // DeleteDisc removes a disc row by id. Returns ErrNotFound when no row
-// matches. Does NOT cascade-delete jobs — callers must check via
-// DiscHasAnyJob first.
+// matches. jobs.disc_id is ON DELETE CASCADE, so this also deletes the
+// disc's jobs — use DeleteDiscIfNoJobs to keep job history safe.
 func (s *Store) DeleteDisc(ctx context.Context, id string) error {
 	res, err := s.db.Conn().ExecContext(ctx,
 		`DELETE FROM discs WHERE id = ?`, id)
@@ -596,36 +579,6 @@ func (s *Store) DeleteDisc(ctx context.Context, id string) error {
 		return ErrNotFound
 	}
 	return nil
-}
-
-// OrphanDiscOnDrive returns the id of the most-recent disc bound to driveID
-// that has no job history (the truly-orphan awaiting-decision case).
-// Returns "" + nil when nothing matches.
-//
-// Used by the eject paths (API + udev removal branch) to clean up so the
-// dashboard's computed Drive.CurrentDiscID stops resolving to a phantom
-// disc after the user ejects without ripping. Discs with any job history
-// (including failed/cancelled/interrupted retry-intent rows) are left
-// alone — those are already excluded from CurrentDiscByDrive when
-// terminal, and active jobs would have refused the eject upstream.
-func (s *Store) OrphanDiscOnDrive(ctx context.Context, driveID string) (string, error) {
-	if driveID == "" {
-		return "", nil
-	}
-	var id string
-	err := s.db.Conn().QueryRowContext(ctx, `
-		SELECT id FROM discs
-		WHERE drive_id = ?
-		  AND NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.disc_id = discs.id)
-		ORDER BY created_at DESC
-		LIMIT 1`, driveID).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	return id, nil
 }
 
 // UpdateDiscCandidates replaces the candidates JSON for an existing disc.
