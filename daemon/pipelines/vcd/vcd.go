@@ -140,7 +140,14 @@ func (h *Handler) Run(ctx context.Context, drv *state.Drive, disc *state.Disc, p
 		sink.OnStepFailed(state.StepRip, err)
 		return err
 	}
-	defer func() { _ = os.RemoveAll(tmpdir) }()
+	// Kept on move failure: the extracted MPEGs are the only copy once the
+	// disc is ejected, so the user can recover them by hand.
+	keepWork := false
+	defer func() {
+		if !keepWork {
+			_ = os.RemoveAll(tmpdir)
+		}
+	}()
 
 	if err := h.deps.LibraryProbe(h.deps.LibraryRoot); err != nil {
 		sink.OnStepFailed(state.StepRip, err)
@@ -185,10 +192,17 @@ func (h *Handler) Run(ctx context.Context, drv *state.Drive, disc *state.Disc, p
 		sink.OnStepFailed(state.StepMove, err)
 		return err
 	}
+	// Many (S)VCDs share a generic label ("VIDEOCD"), so the per-title
+	// dir often already exists; disambiguate rather than fail at move.
+	if _, statErr := os.Stat(filepath.Join(h.deps.LibraryRoot, relDir)); statErr == nil {
+		relDir += " [" + shortID(disc.ID) + "]"
+	}
 	var moved []string
 	for _, src := range mpgs {
 		dst := filepath.Join(h.deps.LibraryRoot, relDir, filepath.Base(src))
 		if err := pipelines.AtomicMove(src, dst); err != nil {
+			keepWork = true
+			sink.OnLog(state.LogLevelWarn, "move failed; extracted tracks kept in %s", tmpdir)
 			sink.OnStepFailed(state.StepMove, err)
 			return err
 		}
@@ -203,6 +217,14 @@ func (h *Handler) Run(ctx context.Context, drv *state.Drive, disc *state.Disc, p
 		ShouldEject: h.deps.ShouldEject,
 	}, drv)
 	return nil
+}
+
+// shortID returns the first 8 chars of a disc id (a UUID in production).
+func shortID(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
 }
 
 // mpgFiles returns the sorted list of *.mpg files anywhere under root.
