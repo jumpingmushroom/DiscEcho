@@ -428,6 +428,61 @@ func TestBDMVHandler_Run_KeepsAllSubtitles(t *testing.T) {
 	}
 }
 
+// runBDMVWithProfile runs the monolithic pipeline for a single 7000s
+// title with the given engine + options and returns the HandBrake fake
+// and the library root.
+func runBDMVWithProfile(t *testing.T, engine string, opts map[string]any) (*fakeHandBrake, string) {
+	t.Helper()
+	reg, _, _, hb := newRegistry()
+	libRoot := t.TempDir()
+	h := bdmv.New(bdmv.Deps{
+		MakeMKVScanner: &fakeMakeMKV{scanTitles: []tools.MakeMKVTitle{
+			{ID: 1, DurationSec: 7000, SourceFile: "00800.mpls"},
+		}},
+		MakeMKVRipper: &fakeMakeMKV{stubName: "title_t01.mkv"},
+		Tools:         reg,
+		LibraryRoot:   libRoot,
+		WorkRoot:      t.TempDir(),
+	})
+	opts["min_title_seconds"] = float64(3600)
+	prof := &state.Profile{
+		ID: "p-bd", DiscType: state.DiscTypeBDMV, Name: "BD", Engine: engine,
+		OutputPathTemplate: "{{.Title}}.mkv",
+		Options:            opts,
+	}
+	disc := &state.Disc{ID: "disc-1", Type: state.DiscTypeBDMV, Title: "Arrival", Year: 2016}
+	if err := h.Run(context.Background(), &state.Drive{ID: "d1", DevPath: "/dev/sr0"}, disc, prof, testutil.NewRecordingSink()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	return hb, libRoot
+}
+
+// The "MakeMKV" engine is passthrough: no HandBrake, the rip is moved.
+func TestBDMV_Run_MakeMKVEnginePassthrough(t *testing.T) {
+	hb, libRoot := runBDMVWithProfile(t, "MakeMKV", map[string]any{})
+	if len(hb.calls) != 0 {
+		t.Errorf("passthrough engine must not invoke HandBrake; got %v", hb.calls)
+	}
+	if _, err := os.Stat(filepath.Join(libRoot, "Arrival.mkv")); err != nil {
+		t.Errorf("rip not moved to library: %v", err)
+	}
+}
+
+// Encode quality must come from the profile's tier options, not a
+// hard-coded RF.
+func TestBDMV_Run_QualityFromProfileOptions(t *testing.T) {
+	hb, _ := runBDMVWithProfile(t, "MakeMKV+HandBrake", map[string]any{
+		"quality_rf": float64(23), "encoder_preset": "medium",
+	})
+	if len(hb.calls) != 1 {
+		t.Fatalf("want 1 HandBrake call, got %d", len(hb.calls))
+	}
+	args := strings.Join(hb.calls[0], " ")
+	if !strings.Contains(args, "--quality 23") || !strings.Contains(args, "--encoder-preset medium") {
+		t.Errorf("HandBrake args ignore profile quality: %s", args)
+	}
+}
+
 // bdmvEncoderArg pulls the --encoder value from the most recent fake
 // HandBrake invocation. Returns "" if --encoder wasn't passed or no
 // calls were recorded.

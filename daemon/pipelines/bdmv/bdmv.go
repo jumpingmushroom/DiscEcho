@@ -310,7 +310,8 @@ func listMKVIn(dir string) ([]string, error) {
 }
 
 // RunTranscode is the compute-bound half. Steps: HandBrake encode each
-// MakeMKV rip output (transcode), skip compress, atomic-move into the
+// MakeMKV rip output (transcode; skipped for the passthrough "MakeMKV"
+// engine, which moves the rips as-is), skip compress, atomic-move into the
 // library (move), fire Apprise (notify). Multi-title rips encode each
 // title in turn and append a `-titleNN` suffix to the rendered output
 // path when paths would collide (typical for movie templates that
@@ -330,72 +331,23 @@ func (h *Handler) RunTranscode(ctx context.Context, result pipelines.RipResult, 
 		return err
 	}
 
-	if h.deps.Tools == nil {
-		err := errors.New("bdmv: tools registry not configured")
+	var moveSources []string
+	if prof.Engine == "MakeMKV" {
+		// Passthrough — the rip is the artifact. Emit a skipped transcode
+		// step so the stepper stays honest (same as dvdvideo).
 		sink.OnStepStart(state.StepTranscode)
-		sink.OnStepFailed(state.StepTranscode, err)
-		return err
-	}
-	hb, ok := h.deps.Tools.Get("handbrake")
-	if !ok {
-		err := errors.New("bdmv: handbrake tool not registered")
-		sink.OnStepStart(state.StepTranscode)
-		sink.OnStepFailed(state.StepTranscode, err)
-		return err
-	}
-	// Select the HandBrake encoder: NVENC if the profile asks for it
-	// and the GPU was detected at boot, software otherwise. BDMV's
-	// pipeline has always emitted 10-bit HEVC, so promote any software
-	// h264/h265 result to x265_10bit (covers empty VideoCodec, explicit
-	// x265, and fallback from nvenc_h265). NVENC values pass through;
-	// hardware 10-bit NVENC needs an explicit --encoder-profile flag
-	// and is tracked as a follow-up.
-	encoder, fellBack := pipelines.SelectHandBrakeEncoder(prof, h.deps.NVENCAvailable)
-	switch encoder {
-	case "x264", "x265":
-		encoder = "x265_10bit"
-	}
-
-	sink.OnStepStart(state.StepTranscode)
-	if fellBack {
-		sink.OnLog(state.LogLevelWarn,
-			"NVENC requested but unavailable on host; falling back to %s software encoder", encoder)
-	}
-	transcodedFiles := make([]string, 0, len(rippedFiles))
-	for i, rippedFile := range rippedFiles {
-		transcodedFile := filepath.Join(result.SpoolPath, fmt.Sprintf("out_%02d.mkv", i+1))
-		hbArgs := []string{
-			"--input", rippedFile,
-			"--output", transcodedFile,
-			"--format", "av_mkv",
-			"--encoder", encoder,
-			"--quality", "19",
-			"--all-audio",
-			"--markers",
-			// BDMV output is always MKV — keep every subtitle track the
-			// disc carries rather than filtering to one language.
-			"--all-subtitles",
+		sink.OnStepDone(state.StepTranscode, map[string]any{"skipped": true})
+		moveSources = rippedFiles
+	} else {
+		moveSources, err = h.transcodeRips(ctx, rippedFiles, result.SpoolPath, prof, sink)
+		if err != nil {
+			return err
 		}
-		sink.OnLog(state.LogLevelInfo, "HandBrake: encoding %s", filepath.Base(rippedFile))
-		encStart := time.Now()
-		if err := hb.Run(ctx, hbArgs, nil, result.SpoolPath, pipelines.NewStepSink(sink, state.StepTranscode)); err != nil {
-			sink.OnStepFailed(state.StepTranscode, err)
-			return fmt.Errorf("handbrake encode %s: %w", filepath.Base(rippedFile), err)
-		}
-		var encSize int64
-		if fi, statErr := os.Stat(transcodedFile); statErr == nil {
-			encSize = fi.Size()
-		}
-		sink.OnLog(state.LogLevelInfo, "HandBrake: %s done, %s in %s",
-			filepath.Base(rippedFile),
-			pipelines.HumanBytes(encSize), pipelines.HumanDuration(time.Since(encStart)))
-		transcodedFiles = append(transcodedFiles, transcodedFile)
 	}
-	sink.OnStepDone(state.StepTranscode, nil)
 
 	// move — atomic rename to library, one file per encoded title.
 	sink.OnStepStart(state.StepMove)
-	moved, err := pipelines.MoveMovieOutputs(h.deps.LibraryRoot, transcodedFiles, disc, prof)
+	moved, err := pipelines.MoveMovieOutputs(h.deps.LibraryRoot, moveSources, disc, prof)
 	if err != nil {
 		sink.OnStepFailed(state.StepMove, err)
 		return fmt.Errorf("move: %w", err)
@@ -411,6 +363,80 @@ func (h *Handler) RunTranscode(ctx context.Context, result pipelines.RipResult, 
 
 	pipelines.RunNotifyStep(ctx, sink)
 	return nil
+}
+
+// transcodeRips HandBrake-encodes each MakeMKV rip into out_NN.mkv under
+// spoolDir (MakeMKV+HandBrake engine), returning the encoded paths in
+// rip order. Encode quality comes from the profile's quality tier
+// (options.quality_rf + options.encoder_preset), as in dvdvideo.
+func (h *Handler) transcodeRips(ctx context.Context, rippedFiles []string, spoolDir string, prof *state.Profile, sink pipelines.EventSink) ([]string, error) {
+	if h.deps.Tools == nil {
+		err := errors.New("bdmv: tools registry not configured")
+		sink.OnStepStart(state.StepTranscode)
+		sink.OnStepFailed(state.StepTranscode, err)
+		return nil, err
+	}
+	hb, ok := h.deps.Tools.Get("handbrake")
+	if !ok {
+		err := errors.New("bdmv: handbrake tool not registered")
+		sink.OnStepStart(state.StepTranscode)
+		sink.OnStepFailed(state.StepTranscode, err)
+		return nil, err
+	}
+	// Select the HandBrake encoder: NVENC if the profile asks for it
+	// and the GPU was detected at boot, software otherwise. BDMV's
+	// pipeline has always emitted 10-bit HEVC, so promote any software
+	// h264/h265 result to x265_10bit (covers empty VideoCodec, explicit
+	// x265, and fallback from nvenc_h265). NVENC values pass through;
+	// hardware 10-bit NVENC needs an explicit --encoder-profile flag
+	// and is tracked as a follow-up.
+	encoder, fellBack := pipelines.SelectHandBrakeEncoder(prof, h.deps.NVENCAvailable)
+	switch encoder {
+	case "x264", "x265":
+		encoder = "x265_10bit"
+	}
+
+	qualityRF := pipelines.IntOption(prof, "quality_rf", 20)
+	encoderPreset := pipelines.StringOption(prof, "encoder_preset", "slow")
+
+	sink.OnStepStart(state.StepTranscode)
+	if fellBack {
+		sink.OnLog(state.LogLevelWarn,
+			"NVENC requested but unavailable on host; falling back to %s software encoder", encoder)
+	}
+	transcodedFiles := make([]string, 0, len(rippedFiles))
+	for i, rippedFile := range rippedFiles {
+		transcodedFile := filepath.Join(spoolDir, fmt.Sprintf("out_%02d.mkv", i+1))
+		hbArgs := []string{
+			"--input", rippedFile,
+			"--output", transcodedFile,
+			"--format", "av_mkv",
+			"--encoder", encoder,
+			"--encoder-preset", encoderPreset,
+			"--quality", strconv.Itoa(qualityRF),
+			"--all-audio",
+			"--markers",
+			// BDMV output is always MKV — keep every subtitle track the
+			// disc carries rather than filtering to one language.
+			"--all-subtitles",
+		}
+		sink.OnLog(state.LogLevelInfo, "HandBrake: encoding %s", filepath.Base(rippedFile))
+		encStart := time.Now()
+		if err := hb.Run(ctx, hbArgs, nil, spoolDir, pipelines.NewStepSink(sink, state.StepTranscode)); err != nil {
+			sink.OnStepFailed(state.StepTranscode, err)
+			return nil, fmt.Errorf("handbrake encode %s: %w", filepath.Base(rippedFile), err)
+		}
+		var encSize int64
+		if fi, statErr := os.Stat(transcodedFile); statErr == nil {
+			encSize = fi.Size()
+		}
+		sink.OnLog(state.LogLevelInfo, "HandBrake: %s done, %s in %s",
+			filepath.Base(rippedFile),
+			pipelines.HumanBytes(encSize), pipelines.HumanDuration(time.Since(encStart)))
+		transcodedFiles = append(transcodedFiles, transcodedFile)
+	}
+	sink.OnStepDone(state.StepTranscode, nil)
+	return transcodedFiles, nil
 }
 
 func (h *Handler) createWorkDir(discID string) (string, error) {
