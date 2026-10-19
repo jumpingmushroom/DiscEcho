@@ -169,14 +169,19 @@ func (h *Handlers) TestNotification(w http.ResponseWriter, r *http.Request) {
 func validateNotification(ctx context.Context, n *state.Notification, ap Apprise) []ValidationError {
 	var errs []ValidationError
 
-	name := strings.TrimSpace(n.Name)
+	// Normalise in place so callers persist the same values that passed
+	// validation (a stray trailing space in the URL breaks Apprise sends).
+	n.Name = strings.TrimSpace(n.Name)
+	n.URL = strings.TrimSpace(n.URL)
+
+	name := n.Name
 	if name == "" {
 		errs = append(errs, ValidationError{Field: "name", Msg: "required"})
 	} else if len(name) > 64 {
 		errs = append(errs, ValidationError{Field: "name", Msg: "max 64 chars"})
 	}
 
-	url := strings.TrimSpace(n.URL)
+	url := n.URL
 	if url == "" {
 		errs = append(errs, ValidationError{Field: "url", Msg: "required"})
 	} else if ap != nil {

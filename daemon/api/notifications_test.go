@@ -107,6 +107,31 @@ func TestNotifications_Create_OK(t *testing.T) {
 	}
 }
 
+// Regression: name/url were trimmed for validation but saved untrimmed.
+func TestNotifications_Create_SavesTrimmedValues(t *testing.T) {
+	h := apitestServer(t)
+	body := mustMarshal(t, map[string]any{
+		"name": "  ntfy-1 ", "url": " ntfy://example/topic\n",
+		"triggers": "done", "enabled": true,
+	})
+	rec := httptest.NewRecorder()
+	h.CreateNotification(rec, authedReq(t, http.MethodPost, "/api/notifications", bytes.NewReader(body)))
+	if rec.Code != 201 {
+		t.Fatalf("status: %d body: %s", rec.Code, rec.Body.String())
+	}
+	var got state.Notification
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := h.Store.GetNotification(context.Background(), got.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Name != "ntfy-1" || saved.URL != "ntfy://example/topic" {
+		t.Errorf("saved name=%q url=%q, want trimmed", saved.Name, saved.URL)
+	}
+}
+
 func TestNotifications_Create_BadURL_422(t *testing.T) {
 	h := apitestServer(t)
 	h.Apprise.(*fakeApprise).dryRunErr = errors.New("apprise dry-run: Could not load URL")
