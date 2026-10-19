@@ -1077,7 +1077,7 @@ func (h *Handler) moveOutputs(transcoded []string, encodeTitles []tools.HandBrak
 		mainDir = filepath.Dir(mainRel)
 	}
 
-	var moved []string
+	rendered := make([]string, len(transcoded))
 	for episodeIdx, src := range transcoded {
 		// We want the file extension that came out of HandBrake, not the
 		// profile's extension — they always agree today, but stay
@@ -1112,14 +1112,30 @@ func (h *Handler) moveOutputs(transcoded []string, encodeTitles []tools.HandBrak
 			}
 			r, err := pipelines.RenderOutputPath(prof.OutputPathTemplate, fields)
 			if err != nil {
-				return moved, fmt.Errorf("render template: %w", err)
+				return nil, fmt.Errorf("render template: %w", err)
 			}
 			rel = r
 			if filepath.Ext(rel) == "" {
 				rel += "." + ext
 			}
 		}
-		dst := filepath.Join(h.deps.LibraryRoot, rel)
+		rendered[episodeIdx] = rel
+	}
+	// A movie template with 2+ picked titles renders every title to one
+	// path; suffix collisions like MoveMovieOutputs does.
+	counts := map[string]int{}
+	for _, r := range rendered {
+		counts[r]++
+	}
+	for i, r := range rendered {
+		if counts[r] > 1 {
+			ext := filepath.Ext(r)
+			rendered[i] = strings.TrimSuffix(r, ext) + fmt.Sprintf("-title%02d", i+1) + ext
+		}
+	}
+	moved := make([]string, 0, len(transcoded))
+	for i, src := range transcoded {
+		dst := filepath.Join(h.deps.LibraryRoot, rendered[i])
 		if err := pipelines.AtomicMove(src, dst); err != nil {
 			return moved, err
 		}

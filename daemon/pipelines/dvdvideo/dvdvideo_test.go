@@ -1236,6 +1236,43 @@ func TestDVD_Run_MakeMKVPlusHandBrake_Series(t *testing.T) {
 // Compile-time assertion that DVD satisfies SplittableHandler.
 var _ pipelines.SplittableHandler = (*dvdvideo.Handler)(nil)
 
+// HandBrake engine with 2+ encoded titles and a template that renders
+// them all to one path used to fail at move with "destination exists".
+func TestDVD_Run_HandBrake_CollidingPathsGetTitleSuffix(t *testing.T) {
+	libRoot := t.TempDir()
+	hb := &fakeHandBrake{scanTitles: []tools.HandBrakeTitle{
+		{Number: 1, DurationSeconds: 1330},
+		{Number: 2, DurationSeconds: 1318},
+	}}
+	reg := tools.NewRegistry()
+	reg.Register(hb)
+	reg.Register(tools.NewMockTool("apprise", []tools.MockEvent{}))
+	reg.Register(tools.NewMockTool("eject", []tools.MockEvent{}))
+	h := dvdvideo.New(dvdvideo.Deps{
+		Tools:                    reg,
+		LibraryRoot:              libRoot,
+		WorkRoot:                 t.TempDir(),
+		LibraryProbe:             func(string) error { return nil },
+		DVDBackup:                &fakeDVDBackup{label: "SHOW"},
+		HandBrakeScanner:         hb,
+		MinEncodedBytesPerSecond: -1,
+	})
+	disc := &state.Disc{ID: "disc-c", Type: state.DiscTypeDVD, DriveID: "drv-1", Title: "Show", Year: 2001}
+	prof := &state.Profile{
+		DiscType: state.DiscTypeDVD, Engine: "HandBrake", Format: "MKV",
+		Options:            map[string]any{"min_title_seconds": 300.0},
+		OutputPathTemplate: `{{.Title}} ({{.Year}})/{{.Title}} ({{.Year}}).mkv`,
+	}
+	if err := h.Run(context.Background(), &state.Drive{ID: "drv-1", DevPath: "/dev/sr0"}, disc, prof, testutil.NewRecordingSink()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	for _, name := range []string{"Show (2001)-title01.mkv", "Show (2001)-title02.mkv"} {
+		if _, err := os.Stat(filepath.Join(libRoot, "Show (2001)", name)); err != nil {
+			t.Errorf("expected %s: %v", name, err)
+		}
+	}
+}
+
 // Picked title IDs must come from the rip engine's own numbering:
 // MakeMKV IDs are 0-based, HandBrake's 1-based, so a MakeMKV-engine
 // profile must scan via MakeMKV.
