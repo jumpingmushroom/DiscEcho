@@ -30,10 +30,17 @@ func (s *Store) DB() *DB { return s.db }
 // NewID returns a fresh UUIDv4 string (lower-case, 36 chars).
 func NewID() string { return uuid.NewString() }
 
-// timestamp formats t in the canonical RFC3339Nano UTC string.
-func timestamp(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
+// timestampLayout is RFC3339 with a fixed 9-digit fraction. Timestamps are
+// compared and ordered as TEXT in SQL, and RFC3339Nano trims trailing
+// zeros (".5Z" would sort after ".51Z"); fixed width keeps text order
+// equal to time order.
+const timestampLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
-// parseTime parses "" as a zero time, otherwise RFC3339Nano.
+// timestamp formats t in the canonical fixed-width UTC string.
+func timestamp(t time.Time) string { return t.UTC().Format(timestampLayout) }
+
+// parseTime parses "" as a zero time, otherwise RFC3339 with any fraction
+// width (fixed-width and older trimmed RFC3339Nano rows alike).
 func parseTime(s string) (time.Time, error) {
 	if s == "" {
 		return time.Time{}, nil
@@ -2603,7 +2610,7 @@ func retentionWhere(states []string, days, count int, now time.Time) (string, []
 	if days > 0 {
 		cutoff := now.Add(-time.Duration(days) * 24 * time.Hour)
 		arms = append(arms, "finished_at < ?")
-		args = append(args, cutoff.UTC().Format(time.RFC3339Nano))
+		args = append(args, timestamp(cutoff))
 	}
 	if count > 0 {
 		arms = append(arms,
