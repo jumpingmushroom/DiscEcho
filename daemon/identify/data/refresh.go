@@ -138,7 +138,7 @@ func refreshPS2() error {
 		Entries:   map[string]outputEntry{},
 	}
 	for hyphenated, entry := range doc {
-		key := normalisePS2BootCode(hyphenated)
+		key := normaliseSonyBootCode(hyphenated)
 		if key == "" {
 			continue
 		}
@@ -150,11 +150,13 @@ func refreshPS2() error {
 	return writeOutput(out)
 }
 
-// normalisePS2BootCode converts PCSX2's "SCES-53409" form to the daemon's
-// canonical "SCES_534.09" used by ParseSystemCNF.
-func normalisePS2BootCode(hyphenated string) string {
-	re := regexp.MustCompile(`^([A-Z]{4})-(\d{5})$`)
-	m := re.FindStringSubmatch(strings.ToUpper(strings.TrimSpace(hyphenated)))
+var sonySerialRe = regexp.MustCompile(`^([A-Z]{4})-(\d{5})$`)
+
+// normaliseSonyBootCode converts a PSX/PS2 hyphenated serial
+// ("SCES-53409") to the daemon's canonical "SCES_534.09" used by
+// ParseSystemCNF.
+func normaliseSonyBootCode(hyphenated string) string {
+	m := sonySerialRe.FindStringSubmatch(strings.ToUpper(strings.TrimSpace(hyphenated)))
 	if m == nil {
 		return ""
 	}
@@ -205,7 +207,7 @@ func refreshPSX() error {
 		Entries:   map[string]outputEntry{},
 	}
 	for hyphenated, g := range doc {
-		key := normalisePSXBootCode(hyphenated)
+		key := normaliseSonyBootCode(hyphenated)
 		if key == "" {
 			continue
 		}
@@ -219,12 +221,12 @@ func refreshPSX() error {
 
 // regionFromSerial infers the release region from the PSX serial prefix.
 // SCUS / SLUS = USA; SCES / SLES = Europe; SCPS / SLPS / SCAJ = Japan;
-// PAPX = Japan (PSone); SCED / SLED = Europe (demo); falls through to "".
+// PAPX = Japan (PSone); SCED / SLED = Europe (demo); SCZS = Asia (China);
+// falls through to "".
 func regionFromSerial(serial string) string {
 	s := strings.ToUpper(strings.TrimSpace(serial))
 	switch {
-	case strings.HasPrefix(s, "SCUS"), strings.HasPrefix(s, "SLUS"),
-		strings.HasPrefix(s, "SCZS"):
+	case strings.HasPrefix(s, "SCUS"), strings.HasPrefix(s, "SLUS"):
 		return "USA"
 	case strings.HasPrefix(s, "SCES"), strings.HasPrefix(s, "SLES"),
 		strings.HasPrefix(s, "SCED"), strings.HasPrefix(s, "SLED"):
@@ -237,16 +239,6 @@ func regionFromSerial(serial string) string {
 		return "Asia"
 	}
 	return ""
-}
-
-// normalisePSXBootCode converts "SCUS-94163" → "SCUS_941.63".
-func normalisePSXBootCode(hyphenated string) string {
-	re := regexp.MustCompile(`^([A-Z]{4})-(\d{5})$`)
-	m := re.FindStringSubmatch(strings.ToUpper(strings.TrimSpace(hyphenated)))
-	if m == nil {
-		return ""
-	}
-	return m[1] + "_" + m[2][:3] + "." + m[2][3:]
 }
 
 // --- Saturn / Dreamcast / Xbox: Libretro CLRMAMEPRO DAT ---
