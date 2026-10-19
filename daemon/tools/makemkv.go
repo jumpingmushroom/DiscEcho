@@ -86,23 +86,23 @@ func (m *MakeMKV) Scan(ctx context.Context, devPath string, sink Sink) ([]MakeMK
 		buf bytes.Buffer
 	)
 	consume := func(r io.Reader) {
-		scanner := bufio.NewScanner(r)
-		scanner.Buffer(make([]byte, 4096), 1024*1024)
-		for scanner.Scan() {
-			line := scanner.Text()
-			mu.Lock()
-			buf.WriteString(line)
-			buf.WriteByte('\n')
-			mu.Unlock()
-			if sink == nil {
-				continue
-			}
-			if strings.HasPrefix(line, "MSG:") {
-				if msg := parseMakeMKVMessage(strings.TrimPrefix(line, "MSG:")); msg != "" {
-					sink.Log(state.LogLevelInfo, "%s", msg)
+		drainAfterScan(r, func(scanner *bufio.Scanner) {
+			for scanner.Scan() {
+				line := scanner.Text()
+				mu.Lock()
+				buf.WriteString(line)
+				buf.WriteByte('\n')
+				mu.Unlock()
+				if sink == nil {
+					continue
+				}
+				if strings.HasPrefix(line, "MSG:") {
+					if msg := parseMakeMKVMessage(strings.TrimPrefix(line, "MSG:")); msg != "" {
+						sink.Log(state.LogLevelInfo, "%s", msg)
+					}
 				}
 			}
-		}
+		})
 	}
 	var wg sync.WaitGroup
 	wg.Add(2)
