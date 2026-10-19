@@ -36,6 +36,30 @@ export function lastEncodingDiscForDrive(
 }
 
 /**
+ * Disc ids whose encode the desktop hero band already shows as an
+ * EncodingChip, so the bottom encode queue can skip them. Only drives
+ * rendered as DriveHeroCard carry the chip; a drive busy with a
+ * non-queued job renders RipCard (or collapses into the sidebar) and
+ * anchors nothing — its previous disc's encode must stay in the queue.
+ */
+export function heroAnchoredEncodingDiscIDs(
+  drives: Drive[],
+  discs: Record<string, Disc>,
+  jobs: Job[],
+  activeJobs: Job[],
+): Set<string> {
+  const ids = new Set<string>();
+  for (const d of drives) {
+    const busy =
+      d.state !== 'idle' && activeJobs.some((j) => j.drive_id === d.id && j.state !== 'queued');
+    if (busy) continue;
+    const id = lastEncodingDiscForDrive(d, discs, jobs)?.id;
+    if (id) ids.add(id);
+  }
+  return ids;
+}
+
+/**
  * Returns the active (queued or running) transcode job for a disc,
  * or undefined when no such job exists. Used by EncodingChip and
  * the dashboard hero to render progress / ETA / cancel actions.

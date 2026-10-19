@@ -7,7 +7,7 @@
   import RipCard from '$lib/components/RipCard.svelte';
   import StatsRow from './StatsRow.svelte';
   import AwaitingDecisionList from '../AwaitingDecisionList.svelte';
-  import { lastEncodingDiscForDrive } from '$lib/discLifecycle';
+  import { heroAnchoredEncodingDiscIDs } from '$lib/discLifecycle';
   import { TERMINAL_JOB_STATES } from '$lib/wire';
 
   $: activeJobs = $jobs.filter((j) => !TERMINAL_JOB_STATES.includes(j.state));
@@ -28,11 +28,7 @@
   // table to avoid the same encode appearing twice. Only orphans
   // (source drive removed, or rare deeper-than-drive-count compute pool)
   // fall through to the EncodeQueueCard.
-  $: anchoredDiscIDs = new Set(
-    $drives
-      .map((d) => lastEncodingDiscForDrive(d, $discs, $jobs)?.id)
-      .filter((id): id is string => !!id),
-  );
+  $: anchoredDiscIDs = heroAnchoredEncodingDiscIDs($drives, $discs, $jobs, activeJobs);
   $: orderedTranscodeJobs = transcodeActiveJobs
     .filter((j) => !anchoredDiscIDs.has(j.disc_id))
     .sort((a, b) => {

@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { lastEncodingDiscForDrive, activeTranscodeJob } from './discLifecycle';
+import {
+  lastEncodingDiscForDrive,
+  activeTranscodeJob,
+  heroAnchoredEncodingDiscIDs,
+} from './discLifecycle';
 import type { Disc, Drive, Job } from './wire';
 
 const drive = (id: string): Drive => ({
@@ -106,5 +110,22 @@ describe('activeTranscodeJob', () => {
     const d = disc('a', 'done');
     const jobs: Job[] = [job('jA-tr', 'a', 'transcode', 'done', '2026-05-19T09:00:00Z')];
     expect(activeTranscodeJob(d, jobs)).toBeUndefined();
+  });
+});
+
+describe('heroAnchoredEncodingDiscIDs', () => {
+  const discs: Record<string, Disc> = { a: disc('a', 'encoding', 'd1') };
+  const transcode = job('jA-tr', 'a', 'transcode', 'running', '2026-05-19T09:00:00Z');
+
+  it('anchors the encoding disc of an idle drive (chip visible)', () => {
+    const jobs = [transcode];
+    expect([...heroAnchoredEncodingDiscIDs([drive('d1')], discs, jobs, jobs)]).toEqual(['a']);
+  });
+
+  it('does not anchor when the drive is busy ripping its next disc (RipCard, no chip)', () => {
+    const rip = { ...job('jB-rip', 'b', 'rip', 'running', '2026-05-19T10:00:00Z'), drive_id: 'd1' };
+    const jobs = [transcode, rip];
+    const busy = { ...drive('d1'), state: 'ripping' as Drive['state'] };
+    expect(heroAnchoredEncodingDiscIDs([busy], discs, jobs, jobs).size).toBe(0);
   });
 });
