@@ -143,14 +143,10 @@ func (h *Handlers) PutIntegration(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return
 	}
-	if errs := validateIntegrationPut(name, body); len(errs) > 0 {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"errors": errs})
-		return
-	}
-
-	// Merge with existing creds so the Reconfigure call sees the full
-	// set, not just the partial body. The store write itself stays
-	// partial.
+	// Merge with existing creds so validation and the Reconfigure call
+	// see the full set, not just the partial body (the editor sends only
+	// changed fields and never pre-fills secrets). The store write itself
+	// stays partial.
 	existing, _, _ := h.Integrations.Get(name)
 	merged := map[string]string{}
 	for k, v := range existing {
@@ -158,6 +154,10 @@ func (h *Handlers) PutIntegration(w http.ResponseWriter, r *http.Request) {
 	}
 	for k, v := range body {
 		merged[k] = v
+	}
+	if errs := validateIntegrationPut(name, body, merged); len(errs) > 0 {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"errors": errs})
+		return
 	}
 
 	if err := h.Store.SetIntegrationCredentials(r.Context(), name, body); err != nil {
@@ -310,17 +310,20 @@ type validationError struct {
 	Msg   string `json:"msg"`
 }
 
-func validateIntegrationPut(name string, body map[string]string) []validationError {
+// validateIntegrationPut checks the fields a PUT touches (body); paired
+// fields are checked against merged (stored creds overlaid with body) so
+// editing one half of a pair doesn't demand re-sending the other.
+func validateIntegrationPut(name string, body, merged map[string]string) []validationError {
 	var errs []validationError
 	switch name {
 	case "igdb":
 		_, hasID := body["client_id"]
 		_, hasSecret := body["client_secret"]
 		if hasID || hasSecret {
-			if body["client_id"] == "" {
+			if merged["client_id"] == "" {
 				errs = append(errs, validationError{Field: "client_id", Msg: "required"})
 			}
-			if body["client_secret"] == "" {
+			if merged["client_secret"] == "" {
 				errs = append(errs, validationError{Field: "client_secret", Msg: "required"})
 			}
 		}
@@ -413,13 +416,22 @@ func testTMDB(ctx context.Context, body map[string]string, baseURL string) integ
 	if key == "" {
 		return integrationTestResult{OK: false, Error: "key is required"}
 	}
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet,
-		baseURL+"/configuration?api_key="+key, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		baseURL+"/configuration?api_key="+url.QueryEscape(key), nil)
+	if err != nil {
+		return integrationTestResult{OK: false, Error: "invalid TMDB endpoint"}
+	}
 	req.Header.Set("Accept", "application/json")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return integrationTestResult{OK: false, Error: "network timeout — check container DNS / outbound HTTPS"}
+		}
+		// *url.Error embeds the request URL, which carries the key (the
+		// stored one when the body was blank) — never echo it.
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
 		}
 		return integrationTestResult{OK: false, Error: err.Error()}
 	}

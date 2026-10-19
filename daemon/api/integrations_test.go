@@ -192,6 +192,29 @@ func TestPutIntegration_ValidatesIGDBPair(t *testing.T) {
 	}
 }
 
+// Regression: the editor sends only changed fields and never pre-fills the
+// secret, so editing just client_id on a configured IGDB integration got a
+// 422 "client_secret required".
+func TestPutIntegration_IGDBEditClientIDKeepsStoredSecret(t *testing.T) {
+	fr := newFakeRegistry()
+	_ = fr.Put("igdb", map[string]string{"client_id": "old", "client_secret": "s3cret"}, integrations.SourceUI, nil)
+	h := apitestServerWithIntegrations(t, fr)
+	r := chi.NewRouter()
+	r.Put("/api/integrations/{name}", h.PutIntegration)
+
+	req := httptest.NewRequest(http.MethodPut, "/api/integrations/igdb",
+		strings.NewReader(`{"client_id":"new"}`))
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d want 200 (%s)", w.Code, w.Body.String())
+	}
+	creds, _, _ := fr.Get("igdb")
+	if creds["client_id"] != "new" || creds["client_secret"] != "s3cret" {
+		t.Errorf("creds: %v", creds)
+	}
+}
+
 func TestPutIntegration_ValidatesMakeMKVKeyShape(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -323,6 +346,39 @@ func TestPostIntegrationTest_TMDB_UsesStoredKeyWhenBodyBlank(t *testing.T) {
 	}
 	if gotKey != "stored-key" {
 		t.Errorf("upstream saw api_key=%q, want stored-key (merge from stored creds)", gotKey)
+	}
+}
+
+// Regression: on a transport error the *url.Error text (which embeds
+// ?api_key=<stored key>) went back to the client, leaking the masked key;
+// a control character in the key nil-derefed on the ignored request error.
+func TestPostIntegrationTest_TMDB_NeverEchoesKey(t *testing.T) {
+	dead := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	deadURL := dead.URL
+	dead.Close() // connection refused → transport error
+
+	for _, key := range []string{"stored-secret-key", "bad\x7fkey\nwith-ctl"} {
+		fr := newFakeRegistry()
+		_ = fr.Put("tmdb", map[string]string{"key": key}, integrations.SourceUI, nil)
+		h := apitestServerWithIntegrations(t, fr)
+		h.TMDBTestEndpoint = deadURL
+		r := chi.NewRouter()
+		r.Post("/api/integrations/{name}/test", h.TestIntegration)
+
+		req := httptest.NewRequest(http.MethodPost, "/api/integrations/tmdb/test", strings.NewReader(`{}`))
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("key %q: status %d (%s)", key, w.Code, w.Body.String())
+		}
+		if strings.Contains(w.Body.String(), "secret") || strings.Contains(w.Body.String(), "api_key") {
+			t.Errorf("response leaks key/URL: %s", w.Body.String())
+		}
+		var body map[string]any
+		_ = json.Unmarshal(w.Body.Bytes(), &body)
+		if body["ok"] != false {
+			t.Errorf("ok: %v want false", body["ok"])
+		}
 	}
 }
 
