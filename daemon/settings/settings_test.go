@@ -543,6 +543,76 @@ func TestSeedVideoProfiles_Idempotent(t *testing.T) {
 	}
 }
 
+// A built-in the user deleted or renamed must not come back on the next
+// boot; untouched built-ins must not be duplicated.
+func TestSeedBuiltinProfiles_DeletedOrRenamedNotRecreated(t *testing.T) {
+	store := openStore(t)
+	ctx := context.Background()
+	env := envFn(map[string]string{"DISCECHO_DATA": t.TempDir()})
+	if _, err := settings.Load(env, store, "test"); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := store.ListProfiles(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	byName := map[string]state.Profile{}
+	for _, p := range fresh {
+		byName[p.Name] = p
+	}
+	if err := store.DeleteProfile(ctx, byName["CD-FLAC"].ID); err != nil {
+		t.Fatal(err)
+	}
+	renamed := byName["PSX-CHD"]
+	renamed.Name = "My PSX"
+	if err := store.UpdateProfile(ctx, &renamed); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := settings.Load(env, store, "test"); err != nil {
+		t.Fatal(err)
+	}
+	after, err := store.ListProfiles(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after) != len(fresh)-1 {
+		t.Fatalf("after reboot got %d profiles, want %d", len(after), len(fresh)-1)
+	}
+	for _, p := range after {
+		if p.Name == "CD-FLAC" || p.Name == "PSX-CHD" {
+			t.Errorf("built-in %q was recreated", p.Name)
+		}
+	}
+}
+
+// A DB from before the seeded markers holds every built-in by name: the
+// seeder adopts them (sets the marker) instead of creating duplicates.
+func TestSeedBuiltinProfiles_LegacyDBAdoptsExisting(t *testing.T) {
+	store := openStore(t)
+	ctx := context.Background()
+	env := envFn(map[string]string{"DISCECHO_DATA": t.TempDir()})
+	if _, err := settings.Load(env, store, "test"); err != nil {
+		t.Fatal(err)
+	}
+	fresh, _ := store.ListProfiles(ctx)
+	if _, err := store.Conn().ExecContext(ctx,
+		`DELETE FROM settings WHERE key LIKE 'profiles.seeded.%'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := settings.Load(env, store, "test"); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := store.ListProfiles(ctx)
+	if len(after) != len(fresh) {
+		t.Fatalf("legacy reboot: got %d profiles, want %d", len(after), len(fresh))
+	}
+	if v, err := store.GetSetting(ctx, "profiles.seeded.CD-FLAC"); err != nil || v == "" {
+		t.Errorf("marker not set on legacy DB: %q, %v", v, err)
+	}
+}
+
 func TestMakeMKVBetaKey_Bootstrap(t *testing.T) {
 	store := openStore(t)
 	dataDir := t.TempDir()

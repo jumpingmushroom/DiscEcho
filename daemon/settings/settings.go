@@ -7,9 +7,11 @@ package settings
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -339,194 +341,183 @@ const (
 	pippinProfileName                = "Pippin-CHD"
 )
 
-func seedDVDProfiles(ctx context.Context, store *state.Store) error {
-	existing, err := store.ListProfilesByDiscType(ctx, state.DiscTypeDVD)
+// seedBuiltinProfile creates the built-in profile p at most once per DB.
+// A profiles.seeded.<name> settings marker records the seed, so a built-in
+// the user deleted or renamed is not recreated on every boot. DBs that
+// predate the marker already hold every built-in by name (the old seeders
+// enforced that each boot), so an existing same-name profile just gets the
+// marker; one deleted before this upgrade comes back once.
+func seedBuiltinProfile(ctx context.Context, store *state.Store, p *state.Profile) error {
+	key := "profiles.seeded." + p.Name
+	if v, err := store.GetSetting(ctx, key); err == nil && v != "" {
+		return nil
+	} else if err != nil && !errors.Is(err, state.ErrNotFound) {
+		return err
+	}
+	existing, err := store.ListProfilesByDiscType(ctx, p.DiscType)
 	if err != nil {
 		return err
 	}
-	have := map[string]bool{}
-	for _, p := range existing {
-		have[p.Name] = true
+	if !slices.ContainsFunc(existing, func(e state.Profile) bool { return e.Name == p.Name }) {
+		if err := store.CreateProfile(ctx, p); err != nil {
+			return err
+		}
 	}
+	return store.SetSetting(ctx, key, "true")
+}
 
+func seedDVDProfiles(ctx context.Context, store *state.Store) error {
 	now := time.Now()
-	if !have[dvdMovieProfileName] {
-		p := &state.Profile{
-			DiscType:      state.DiscTypeDVD,
-			Name:          dvdMovieProfileName,
-			Engine:        "HandBrake",
-			Format:        "MKV",
-			Preset:        "high",
-			Container:     "MKV",
-			VideoCodec:    "x264",
-			QualityPreset: "high",
-			DrivePolicy:   "any",
-			Options: map[string]any{
-				"dvd_selection_mode": "main_feature",
-				"quality_rf":         18,
-				"encoder_preset":     "slow",
-			},
-			OutputPathTemplate: `{{.Title}} ({{.Year}})/{{.Title}} ({{.Year}}).mkv`,
-			Enabled:            true,
-			StepCount:          7,
-			CreatedAt:          now,
-			UpdatedAt:          now,
-		}
-		if err := store.CreateProfile(ctx, p); err != nil {
-			return err
-		}
+	if err := seedBuiltinProfile(ctx, store, &state.Profile{
+		DiscType:      state.DiscTypeDVD,
+		Name:          dvdMovieProfileName,
+		Engine:        "HandBrake",
+		Format:        "MKV",
+		Preset:        "high",
+		Container:     "MKV",
+		VideoCodec:    "x264",
+		QualityPreset: "high",
+		DrivePolicy:   "any",
+		Options: map[string]any{
+			"dvd_selection_mode": "main_feature",
+			"quality_rf":         18,
+			"encoder_preset":     "slow",
+		},
+		OutputPathTemplate: `{{.Title}} ({{.Year}})/{{.Title}} ({{.Year}}).mkv`,
+		Enabled:            true,
+		StepCount:          7,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}); err != nil {
+		return err
 	}
-	if !have[dvdMovieExtrasProfileName] {
-		p := &state.Profile{
-			DiscType:      state.DiscTypeDVD,
-			Name:          dvdMovieExtrasProfileName,
-			Engine:        "HandBrake",
-			Format:        "MKV",
-			Preset:        "high",
-			Container:     "MKV",
-			VideoCodec:    "x264",
-			QualityPreset: "high",
-			DrivePolicy:   "any",
-			Options: map[string]any{
-				"dvd_selection_mode": "main_feature",
-				"quality_rf":         18,
-				"encoder_preset":     "slow",
-				"include_extras":     true,
-				"min_extra_seconds":  60,
-				"extras_max_ratio":   90,
-			},
-			OutputPathTemplate: `{{.Title}} ({{.Year}})/{{.Title}} ({{.Year}}).mkv`,
-			Enabled:            true,
-			StepCount:          7,
-			CreatedAt:          now,
-			UpdatedAt:          now,
-		}
-		if err := store.CreateProfile(ctx, p); err != nil {
-			return err
-		}
+	if err := seedBuiltinProfile(ctx, store, &state.Profile{
+		DiscType:      state.DiscTypeDVD,
+		Name:          dvdMovieExtrasProfileName,
+		Engine:        "HandBrake",
+		Format:        "MKV",
+		Preset:        "high",
+		Container:     "MKV",
+		VideoCodec:    "x264",
+		QualityPreset: "high",
+		DrivePolicy:   "any",
+		Options: map[string]any{
+			"dvd_selection_mode": "main_feature",
+			"quality_rf":         18,
+			"encoder_preset":     "slow",
+			"include_extras":     true,
+			"min_extra_seconds":  60,
+			"extras_max_ratio":   90,
+		},
+		OutputPathTemplate: `{{.Title}} ({{.Year}})/{{.Title}} ({{.Year}}).mkv`,
+		Enabled:            true,
+		StepCount:          7,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}); err != nil {
+		return err
 	}
-	if !have[dvdSeriesProfileName] {
-		p := &state.Profile{
-			DiscType:      state.DiscTypeDVD,
-			Name:          dvdSeriesProfileName,
-			Engine:        "HandBrake",
-			Format:        "MKV",
-			Preset:        "high",
-			Container:     "MKV",
-			VideoCodec:    "x264",
-			QualityPreset: "high",
-			DrivePolicy:   "any",
-			Options: map[string]any{
-				"min_title_seconds":  300,
-				"season":             1,
-				"dvd_selection_mode": "per_title",
-				"quality_rf":         18,
-				"encoder_preset":     "slow",
-			},
-			OutputPathTemplate: `{{.Show}}/Season {{printf "%02d" .Season}}/{{.Show}} - S{{printf "%02d" .Season}}E{{printf "%02d" .EpisodeNumber}}{{if .EpisodeTitle}} - {{.EpisodeTitle}}{{end}}.mkv`,
-			Enabled:            true,
-			StepCount:          7,
-			CreatedAt:          now,
-			UpdatedAt:          now,
-		}
-		if err := store.CreateProfile(ctx, p); err != nil {
-			return err
-		}
+	if err := seedBuiltinProfile(ctx, store, &state.Profile{
+		DiscType:      state.DiscTypeDVD,
+		Name:          dvdSeriesProfileName,
+		Engine:        "HandBrake",
+		Format:        "MKV",
+		Preset:        "high",
+		Container:     "MKV",
+		VideoCodec:    "x264",
+		QualityPreset: "high",
+		DrivePolicy:   "any",
+		Options: map[string]any{
+			"min_title_seconds":  300,
+			"season":             1,
+			"dvd_selection_mode": "per_title",
+			"quality_rf":         18,
+			"encoder_preset":     "slow",
+		},
+		OutputPathTemplate: `{{.Show}}/Season {{printf "%02d" .Season}}/{{.Show}} - S{{printf "%02d" .Season}}E{{printf "%02d" .EpisodeNumber}}{{if .EpisodeTitle}} - {{.EpisodeTitle}}{{end}}.mkv`,
+		Enabled:            true,
+		StepCount:          7,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}); err != nil {
+		return err
 	}
-	if !have[dvdMovieMakeMKVProfileName] {
-		p := &state.Profile{
-			DiscType:      state.DiscTypeDVD,
-			Name:          dvdMovieMakeMKVProfileName,
-			Engine:        "MakeMKV",
-			Format:        "MKV",
-			Preset:        "",
-			Container:     "MKV",
-			VideoCodec:    "copy",
-			QualityPreset: "",
-			DrivePolicy:   "any",
-			Options: map[string]any{
-				"dvd_selection_mode": "main_feature",
-			},
-			OutputPathTemplate: `{{.Title}} ({{.Year}})/{{.Title}} ({{.Year}}).mkv`,
-			Enabled:            true,
-			StepCount:          6,
-			CreatedAt:          now,
-			UpdatedAt:          now,
-		}
-		if err := store.CreateProfile(ctx, p); err != nil {
-			return err
-		}
+	if err := seedBuiltinProfile(ctx, store, &state.Profile{
+		DiscType:      state.DiscTypeDVD,
+		Name:          dvdMovieMakeMKVProfileName,
+		Engine:        "MakeMKV",
+		Format:        "MKV",
+		Preset:        "",
+		Container:     "MKV",
+		VideoCodec:    "copy",
+		QualityPreset: "",
+		DrivePolicy:   "any",
+		Options: map[string]any{
+			"dvd_selection_mode": "main_feature",
+		},
+		OutputPathTemplate: `{{.Title}} ({{.Year}})/{{.Title}} ({{.Year}}).mkv`,
+		Enabled:            true,
+		StepCount:          6,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}); err != nil {
+		return err
 	}
-	if !have[dvdMovieExtrasMakeMKVProfileName] {
-		p := &state.Profile{
-			DiscType:      state.DiscTypeDVD,
-			Name:          dvdMovieExtrasMakeMKVProfileName,
-			Engine:        "MakeMKV+HandBrake",
-			Format:        "MKV",
-			Preset:        "high",
-			Container:     "MKV",
-			VideoCodec:    "x265",
-			QualityPreset: "high",
-			DrivePolicy:   "any",
-			Options: map[string]any{
-				"dvd_selection_mode": "main_feature",
-				"quality_rf":         20,
-				"encoder_preset":     "slow",
-				"include_extras":     true,
-				"min_extra_seconds":  60,
-				"extras_max_ratio":   90,
-			},
-			OutputPathTemplate: `{{.Title}} ({{.Year}})/{{.Title}} ({{.Year}}).mkv`,
-			Enabled:            true,
-			StepCount:          7,
-			CreatedAt:          now,
-			UpdatedAt:          now,
-		}
-		if err := store.CreateProfile(ctx, p); err != nil {
-			return err
-		}
+	if err := seedBuiltinProfile(ctx, store, &state.Profile{
+		DiscType:      state.DiscTypeDVD,
+		Name:          dvdMovieExtrasMakeMKVProfileName,
+		Engine:        "MakeMKV+HandBrake",
+		Format:        "MKV",
+		Preset:        "high",
+		Container:     "MKV",
+		VideoCodec:    "x265",
+		QualityPreset: "high",
+		DrivePolicy:   "any",
+		Options: map[string]any{
+			"dvd_selection_mode": "main_feature",
+			"quality_rf":         20,
+			"encoder_preset":     "slow",
+			"include_extras":     true,
+			"min_extra_seconds":  60,
+			"extras_max_ratio":   90,
+		},
+		OutputPathTemplate: `{{.Title}} ({{.Year}})/{{.Title}} ({{.Year}}).mkv`,
+		Enabled:            true,
+		StepCount:          7,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}); err != nil {
+		return err
 	}
-	if !have[dvdSeriesMakeMKVProfileName] {
-		p := &state.Profile{
-			DiscType:      state.DiscTypeDVD,
-			Name:          dvdSeriesMakeMKVProfileName,
-			Engine:        "MakeMKV+HandBrake",
-			Format:        "MKV",
-			Preset:        "high",
-			Container:     "MKV",
-			VideoCodec:    "x265",
-			QualityPreset: "high",
-			DrivePolicy:   "any",
-			Options: map[string]any{
-				"min_title_seconds":  300,
-				"season":             1,
-				"dvd_selection_mode": "per_title",
-				"quality_rf":         20,
-				"encoder_preset":     "slow",
-			},
-			OutputPathTemplate: `{{.Show}}/Season {{printf "%02d" .Season}}/{{.Show}} - S{{printf "%02d" .Season}}E{{printf "%02d" .EpisodeNumber}}{{if .EpisodeTitle}} - {{.EpisodeTitle}}{{end}}.mkv`,
-			Enabled:            true,
-			StepCount:          7,
-			CreatedAt:          now,
-			UpdatedAt:          now,
-		}
-		if err := store.CreateProfile(ctx, p); err != nil {
-			return err
-		}
+	if err := seedBuiltinProfile(ctx, store, &state.Profile{
+		DiscType:      state.DiscTypeDVD,
+		Name:          dvdSeriesMakeMKVProfileName,
+		Engine:        "MakeMKV+HandBrake",
+		Format:        "MKV",
+		Preset:        "high",
+		Container:     "MKV",
+		VideoCodec:    "x265",
+		QualityPreset: "high",
+		DrivePolicy:   "any",
+		Options: map[string]any{
+			"min_title_seconds":  300,
+			"season":             1,
+			"dvd_selection_mode": "per_title",
+			"quality_rf":         20,
+			"encoder_preset":     "slow",
+		},
+		OutputPathTemplate: `{{.Show}}/Season {{printf "%02d" .Season}}/{{.Show}} - S{{printf "%02d" .Season}}E{{printf "%02d" .EpisodeNumber}}{{if .EpisodeTitle}} - {{.EpisodeTitle}}{{end}}.mkv`,
+		Enabled:            true,
+		StepCount:          7,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}); err != nil {
+		return err
 	}
 	return nil
 }
 
 func seedProfile(ctx context.Context, store *state.Store) error {
-	existing, err := store.ListProfilesByDiscType(ctx, state.DiscTypeAudioCD)
-	if err != nil {
-		return err
-	}
-	for _, p := range existing {
-		if p.Name == cdFlacProfileName {
-			return nil
-		}
-	}
 	now := time.Now()
 	p := &state.Profile{
 		DiscType:           state.DiscTypeAudioCD,
@@ -544,7 +535,7 @@ func seedProfile(ctx context.Context, store *state.Store) error {
 		CreatedAt:          now,
 		UpdatedAt:          now,
 	}
-	return store.CreateProfile(ctx, p)
+	return seedBuiltinProfile(ctx, store, p)
 }
 
 // seedRetentionDefault sets retention.forever = "true" on first boot if not already set.
@@ -632,80 +623,59 @@ func WriteMakeMKVBetaKey(dataDir, key string) error {
 }
 
 func seedBDMVProfile(ctx context.Context, store *state.Store) error {
-	existing, err := store.ListProfilesByDiscType(ctx, state.DiscTypeBDMV)
-	if err != nil {
+	now := time.Now()
+	if err := seedBuiltinProfile(ctx, store, &state.Profile{
+		DiscType:           state.DiscTypeBDMV,
+		Name:               bdProfileName,
+		Engine:             "MakeMKV+HandBrake",
+		Format:             "MKV",
+		Preset:             "high",
+		Container:          "MKV",
+		VideoCodec:         "x265",
+		QualityPreset:      "high",
+		HDRPipeline:        "passthrough",
+		DrivePolicy:        "any",
+		Options:            map[string]any{"min_title_seconds": 3600, "keep_all_tracks": false},
+		OutputPathTemplate: `{{.Title}} ({{.Year}})/{{.Title}} ({{.Year}}).mkv`,
+		Enabled:            true,
+		StepCount:          7,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}); err != nil {
 		return err
 	}
-	have := map[string]bool{}
-	for _, p := range existing {
-		have[p.Name] = true
-	}
-	now := time.Now()
-	if !have[bdProfileName] {
-		if err := store.CreateProfile(ctx, &state.Profile{
-			DiscType:           state.DiscTypeBDMV,
-			Name:               bdProfileName,
-			Engine:             "MakeMKV+HandBrake",
-			Format:             "MKV",
-			Preset:             "high",
-			Container:          "MKV",
-			VideoCodec:         "x265",
-			QualityPreset:      "high",
-			HDRPipeline:        "passthrough",
-			DrivePolicy:        "any",
-			Options:            map[string]any{"min_title_seconds": 3600, "keep_all_tracks": false},
-			OutputPathTemplate: `{{.Title}} ({{.Year}})/{{.Title}} ({{.Year}}).mkv`,
-			Enabled:            true,
-			StepCount:          7,
-			CreatedAt:          now,
-			UpdatedAt:          now,
-		}); err != nil {
-			return err
-		}
-	}
-	if !have[bdExtrasProfileName] {
-		if err := store.CreateProfile(ctx, &state.Profile{
-			DiscType:      state.DiscTypeBDMV,
-			Name:          bdExtrasProfileName,
-			Engine:        "MakeMKV+HandBrake",
-			Format:        "MKV",
-			Preset:        "high",
-			Container:     "MKV",
-			VideoCodec:    "x265",
-			QualityPreset: "high",
-			HDRPipeline:   "passthrough",
-			DrivePolicy:   "any",
-			Options: map[string]any{
-				"min_title_seconds": 3600,
-				"keep_all_tracks":   false,
-				"include_extras":    true,
-				"min_extra_seconds": 60,
-				"extras_max_ratio":  90,
-			},
-			OutputPathTemplate: `{{.Title}} ({{.Year}})/{{.Title}} ({{.Year}}).mkv`,
-			Enabled:            true,
-			StepCount:          7,
-			CreatedAt:          now,
-			UpdatedAt:          now,
-		}); err != nil {
-			return err
-		}
+	if err := seedBuiltinProfile(ctx, store, &state.Profile{
+		DiscType:      state.DiscTypeBDMV,
+		Name:          bdExtrasProfileName,
+		Engine:        "MakeMKV+HandBrake",
+		Format:        "MKV",
+		Preset:        "high",
+		Container:     "MKV",
+		VideoCodec:    "x265",
+		QualityPreset: "high",
+		HDRPipeline:   "passthrough",
+		DrivePolicy:   "any",
+		Options: map[string]any{
+			"min_title_seconds": 3600,
+			"keep_all_tracks":   false,
+			"include_extras":    true,
+			"min_extra_seconds": 60,
+			"extras_max_ratio":  90,
+		},
+		OutputPathTemplate: `{{.Title}} ({{.Year}})/{{.Title}} ({{.Year}}).mkv`,
+		Enabled:            true,
+		StepCount:          7,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}); err != nil {
+		return err
 	}
 	return nil
 }
 
 func seedUHDProfile(ctx context.Context, store *state.Store) error {
-	existing, err := store.ListProfilesByDiscType(ctx, state.DiscTypeUHD)
-	if err != nil {
-		return err
-	}
-	for _, p := range existing {
-		if p.Name == uhdProfileName {
-			return nil
-		}
-	}
 	now := time.Now()
-	return store.CreateProfile(ctx, &state.Profile{
+	return seedBuiltinProfile(ctx, store, &state.Profile{
 		DiscType:           state.DiscTypeUHD,
 		Name:               uhdProfileName,
 		Engine:             "MakeMKV",
@@ -726,17 +696,8 @@ func seedUHDProfile(ctx context.Context, store *state.Store) error {
 }
 
 func seedPSXProfile(ctx context.Context, store *state.Store) error {
-	existing, err := store.ListProfilesByDiscType(ctx, state.DiscTypePSX)
-	if err != nil {
-		return err
-	}
-	for _, p := range existing {
-		if p.Name == psxProfileName {
-			return nil
-		}
-	}
 	now := time.Now()
-	return store.CreateProfile(ctx, &state.Profile{
+	return seedBuiltinProfile(ctx, store, &state.Profile{
 		DiscType:           state.DiscTypePSX,
 		Name:               psxProfileName,
 		Engine:             "redumper+chdman",
@@ -755,17 +716,8 @@ func seedPSXProfile(ctx context.Context, store *state.Store) error {
 }
 
 func seedPS2Profile(ctx context.Context, store *state.Store) error {
-	existing, err := store.ListProfilesByDiscType(ctx, state.DiscTypePS2)
-	if err != nil {
-		return err
-	}
-	for _, p := range existing {
-		if p.Name == ps2ProfileName {
-			return nil
-		}
-	}
 	now := time.Now()
-	return store.CreateProfile(ctx, &state.Profile{
+	return seedBuiltinProfile(ctx, store, &state.Profile{
 		DiscType:           state.DiscTypePS2,
 		Name:               ps2ProfileName,
 		Engine:             "redumper+chdman",
@@ -784,17 +736,8 @@ func seedPS2Profile(ctx context.Context, store *state.Store) error {
 }
 
 func seedSaturnProfile(ctx context.Context, store *state.Store) error {
-	existing, err := store.ListProfilesByDiscType(ctx, state.DiscTypeSAT)
-	if err != nil {
-		return err
-	}
-	for _, p := range existing {
-		if p.Name == saturnProfileName {
-			return nil
-		}
-	}
 	now := time.Now()
-	return store.CreateProfile(ctx, &state.Profile{
+	return seedBuiltinProfile(ctx, store, &state.Profile{
 		DiscType:           state.DiscTypeSAT,
 		Name:               saturnProfileName,
 		Engine:             "redumper+chdman",
@@ -813,17 +756,8 @@ func seedSaturnProfile(ctx context.Context, store *state.Store) error {
 }
 
 func seedDCProfile(ctx context.Context, store *state.Store) error {
-	existing, err := store.ListProfilesByDiscType(ctx, state.DiscTypeDC)
-	if err != nil {
-		return err
-	}
-	for _, p := range existing {
-		if p.Name == dcProfileName {
-			return nil
-		}
-	}
 	now := time.Now()
-	return store.CreateProfile(ctx, &state.Profile{
+	return seedBuiltinProfile(ctx, store, &state.Profile{
 		DiscType:           state.DiscTypeDC,
 		Name:               dcProfileName,
 		Engine:             "redumper+chdman",
@@ -842,17 +776,8 @@ func seedDCProfile(ctx context.Context, store *state.Store) error {
 }
 
 func seedXboxProfile(ctx context.Context, store *state.Store) error {
-	existing, err := store.ListProfilesByDiscType(ctx, state.DiscTypeXBOX)
-	if err != nil {
-		return err
-	}
-	for _, p := range existing {
-		if p.Name == xboxProfileName {
-			return nil
-		}
-	}
 	now := time.Now()
-	return store.CreateProfile(ctx, &state.Profile{
+	return seedBuiltinProfile(ctx, store, &state.Profile{
 		DiscType:           state.DiscTypeXBOX,
 		Name:               xboxProfileName,
 		Engine:             "redumper",
@@ -871,17 +796,8 @@ func seedXboxProfile(ctx context.Context, store *state.Store) error {
 }
 
 func seedDataProfile(ctx context.Context, store *state.Store) error {
-	existing, err := store.ListProfilesByDiscType(ctx, state.DiscTypeData)
-	if err != nil {
-		return err
-	}
-	for _, p := range existing {
-		if p.Name == dataProfileName {
-			return nil
-		}
-	}
 	now := time.Now()
-	return store.CreateProfile(ctx, &state.Profile{
+	return seedBuiltinProfile(ctx, store, &state.Profile{
 		DiscType:           state.DiscTypeData,
 		Name:               dataProfileName,
 		Engine:             "ddrescue",
@@ -905,17 +821,8 @@ func seedDataProfile(ctx context.Context, store *state.Store) error {
 // quality_preset is empty. OutputPathTemplate renders a per-title
 // directory the handler drops avseqNN.mpg files into.
 func seedVCDProfile(ctx context.Context, store *state.Store) error {
-	existing, err := store.ListProfilesByDiscType(ctx, state.DiscTypeVCD)
-	if err != nil {
-		return err
-	}
-	for _, p := range existing {
-		if p.Name == vcdProfileName {
-			return nil
-		}
-	}
 	now := time.Now()
-	return store.CreateProfile(ctx, &state.Profile{
+	return seedBuiltinProfile(ctx, store, &state.Profile{
 		DiscType:           state.DiscTypeVCD,
 		Name:               vcdProfileName,
 		Engine:             "vcdimager",
@@ -934,17 +841,8 @@ func seedVCDProfile(ctx context.Context, store *state.Store) error {
 }
 
 func seedSegaCDProfile(ctx context.Context, store *state.Store) error {
-	existing, err := store.ListProfilesByDiscType(ctx, state.DiscTypeSegaCD)
-	if err != nil {
-		return err
-	}
-	for _, p := range existing {
-		if p.Name == segaCDProfileName {
-			return nil
-		}
-	}
 	now := time.Now()
-	return store.CreateProfile(ctx, &state.Profile{
+	return seedBuiltinProfile(ctx, store, &state.Profile{
 		DiscType:           state.DiscTypeSegaCD,
 		Name:               segaCDProfileName,
 		Engine:             "redumper+chdman",
@@ -963,17 +861,8 @@ func seedSegaCDProfile(ctx context.Context, store *state.Store) error {
 }
 
 func seed3DOProfile(ctx context.Context, store *state.Store) error {
-	existing, err := store.ListProfilesByDiscType(ctx, state.DiscType3DO)
-	if err != nil {
-		return err
-	}
-	for _, p := range existing {
-		if p.Name == threeDOProfileName {
-			return nil
-		}
-	}
 	now := time.Now()
-	return store.CreateProfile(ctx, &state.Profile{
+	return seedBuiltinProfile(ctx, store, &state.Profile{
 		DiscType:           state.DiscType3DO,
 		Name:               threeDOProfileName,
 		Engine:             "redumper+chdman",
@@ -992,17 +881,8 @@ func seed3DOProfile(ctx context.Context, store *state.Store) error {
 }
 
 func seedPCFXProfile(ctx context.Context, store *state.Store) error {
-	existing, err := store.ListProfilesByDiscType(ctx, state.DiscTypePCFX)
-	if err != nil {
-		return err
-	}
-	for _, p := range existing {
-		if p.Name == pcfxProfileName {
-			return nil
-		}
-	}
 	now := time.Now()
-	return store.CreateProfile(ctx, &state.Profile{
+	return seedBuiltinProfile(ctx, store, &state.Profile{
 		DiscType:           state.DiscTypePCFX,
 		Name:               pcfxProfileName,
 		Engine:             "redumper+chdman",
@@ -1021,17 +901,8 @@ func seedPCFXProfile(ctx context.Context, store *state.Store) error {
 }
 
 func seedJaguarCDProfile(ctx context.Context, store *state.Store) error {
-	existing, err := store.ListProfilesByDiscType(ctx, state.DiscTypeJaguarCD)
-	if err != nil {
-		return err
-	}
-	for _, p := range existing {
-		if p.Name == jaguarCDProfileName {
-			return nil
-		}
-	}
 	now := time.Now()
-	return store.CreateProfile(ctx, &state.Profile{
+	return seedBuiltinProfile(ctx, store, &state.Profile{
 		DiscType:           state.DiscTypeJaguarCD,
 		Name:               jaguarCDProfileName,
 		Engine:             "redumper+chdman",
@@ -1050,17 +921,8 @@ func seedJaguarCDProfile(ctx context.Context, store *state.Store) error {
 }
 
 func seedCDiProfile(ctx context.Context, store *state.Store) error {
-	existing, err := store.ListProfilesByDiscType(ctx, state.DiscTypeCDi)
-	if err != nil {
-		return err
-	}
-	for _, p := range existing {
-		if p.Name == cdiProfileName {
-			return nil
-		}
-	}
 	now := time.Now()
-	return store.CreateProfile(ctx, &state.Profile{
+	return seedBuiltinProfile(ctx, store, &state.Profile{
 		DiscType:           state.DiscTypeCDi,
 		Name:               cdiProfileName,
 		Engine:             "redumper+chdman",
@@ -1079,17 +941,8 @@ func seedCDiProfile(ctx context.Context, store *state.Store) error {
 }
 
 func seedPCECDProfile(ctx context.Context, store *state.Store) error {
-	existing, err := store.ListProfilesByDiscType(ctx, state.DiscTypePCECD)
-	if err != nil {
-		return err
-	}
-	for _, p := range existing {
-		if p.Name == pceCDProfileName {
-			return nil
-		}
-	}
 	now := time.Now()
-	return store.CreateProfile(ctx, &state.Profile{
+	return seedBuiltinProfile(ctx, store, &state.Profile{
 		DiscType:           state.DiscTypePCECD,
 		Name:               pceCDProfileName,
 		Engine:             "redumper+chdman",
@@ -1108,17 +961,8 @@ func seedPCECDProfile(ctx context.Context, store *state.Store) error {
 }
 
 func seedNeoCDProfile(ctx context.Context, store *state.Store) error {
-	existing, err := store.ListProfilesByDiscType(ctx, state.DiscTypeNeoCD)
-	if err != nil {
-		return err
-	}
-	for _, p := range existing {
-		if p.Name == neoCDProfileName {
-			return nil
-		}
-	}
 	now := time.Now()
-	return store.CreateProfile(ctx, &state.Profile{
+	return seedBuiltinProfile(ctx, store, &state.Profile{
 		DiscType:           state.DiscTypeNeoCD,
 		Name:               neoCDProfileName,
 		Engine:             "redumper+chdman",
@@ -1137,17 +981,8 @@ func seedNeoCDProfile(ctx context.Context, store *state.Store) error {
 }
 
 func seedCD32Profile(ctx context.Context, store *state.Store) error {
-	existing, err := store.ListProfilesByDiscType(ctx, state.DiscTypeCD32)
-	if err != nil {
-		return err
-	}
-	for _, p := range existing {
-		if p.Name == cd32ProfileName {
-			return nil
-		}
-	}
 	now := time.Now()
-	return store.CreateProfile(ctx, &state.Profile{
+	return seedBuiltinProfile(ctx, store, &state.Profile{
 		DiscType:           state.DiscTypeCD32,
 		Name:               cd32ProfileName,
 		Engine:             "redumper+chdman",
@@ -1166,17 +1001,8 @@ func seedCD32Profile(ctx context.Context, store *state.Store) error {
 }
 
 func seedFMTownsProfile(ctx context.Context, store *state.Store) error {
-	existing, err := store.ListProfilesByDiscType(ctx, state.DiscTypeFMTowns)
-	if err != nil {
-		return err
-	}
-	for _, p := range existing {
-		if p.Name == fmTownsProfileName {
-			return nil
-		}
-	}
 	now := time.Now()
-	return store.CreateProfile(ctx, &state.Profile{
+	return seedBuiltinProfile(ctx, store, &state.Profile{
 		DiscType:           state.DiscTypeFMTowns,
 		Name:               fmTownsProfileName,
 		Engine:             "redumper+chdman",
@@ -1195,17 +1021,8 @@ func seedFMTownsProfile(ctx context.Context, store *state.Store) error {
 }
 
 func seedPippinProfile(ctx context.Context, store *state.Store) error {
-	existing, err := store.ListProfilesByDiscType(ctx, state.DiscTypePippin)
-	if err != nil {
-		return err
-	}
-	for _, p := range existing {
-		if p.Name == pippinProfileName {
-			return nil
-		}
-	}
 	now := time.Now()
-	return store.CreateProfile(ctx, &state.Profile{
+	return seedBuiltinProfile(ctx, store, &state.Profile{
 		DiscType:           state.DiscTypePippin,
 		Name:               pippinProfileName,
 		Engine:             "redumper+chdman",
