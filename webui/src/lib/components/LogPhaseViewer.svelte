@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { logs, fetchJobLogs, type LogLine } from '$lib/store';
+  import { logs, fetchJobLogs, ensureLogBackfill, type LogLine } from '$lib/store';
   import type { StepID } from '$lib/wire';
 
   // jobID identifies the job being viewed.
@@ -119,9 +118,13 @@
     }
   }
 
-  onMount(() => {
-    if (!live) void loadTerminal();
-  });
+  // Reactive, not onMount: `live` flips false when the job finishes while
+  // the viewer is open, and the persisted log must load then too. A live
+  // job opened by deep link/reload starts with an empty ring — backfill it.
+  $: if (jobID) {
+    if (live) void ensureLogBackfill(jobID);
+    else void loadTerminal();
+  }
 </script>
 
 <div class="rounded-2xl border border-border bg-surface-1">

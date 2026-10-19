@@ -127,3 +127,24 @@ describe('LogPhaseViewer (terminal mode)', () => {
     expect(await findByText(/No log lines/i)).toBeInTheDocument();
   });
 });
+
+describe('LogPhaseViewer (live to terminal)', () => {
+  beforeEach(() => {
+    logs.set({});
+    vi.mocked(apiGet).mockReset();
+  });
+
+  it('backfills an empty ring for a live job opened directly', async () => {
+    vi.mocked(apiGet).mockResolvedValue({ lines: [ripLine('2026-05-15T10:00:00Z', 'rip-bf')] });
+    const { findByText } = render(LogPhaseViewer, { jobID: 'j1', live: true });
+    expect(await findByText('rip-bf')).toBeInTheDocument();
+  });
+
+  it('loads the persisted log when the job finishes while open', async () => {
+    vi.mocked(apiGet).mockResolvedValue({ lines: [] });
+    const { component, findByText } = render(LogPhaseViewer, { jobID: 'j1', live: true });
+    vi.mocked(apiGet).mockResolvedValue({ lines: [txLine('2026-05-15T10:01:00Z', 'tx-final')] });
+    component.$set({ live: false });
+    expect(await findByText('tx-final')).toBeInTheDocument();
+  });
+});
