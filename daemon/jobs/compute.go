@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 
@@ -134,9 +135,6 @@ func (c *Compute) SetConcurrency(n int) {
 		}
 	}
 }
-
-// Concurrency returns the current cap. Mostly for tests + diagnostics.
-func (c *Compute) Concurrency() int { return int(c.limit.Load()) }
 
 // acquire blocks until inFlight is under limit, then bumps inFlight
 // atomically. Cancellation comes from ctx (per-job context) or stopped
@@ -377,18 +375,11 @@ func (c *Compute) cleanupSpool(spoolPath string) error {
 	}
 	// spoolPath comes from Spool.Path(parentJobID), so the basename is
 	// exactly the parent rip job ID.
-	parentID := basenameOf(spoolPath)
-	if parentID == "" {
+	parentID := filepath.Base(spoolPath)
+	// Base yields "." / "/" / ".." for degenerate paths; any of those would
+	// make Spool.Cleanup remove the spool root or its parent.
+	if parentID == "." || parentID == ".." || parentID == "/" {
 		return errors.New("compute: cannot derive parent ID from spool path")
 	}
 	return c.cfg.Spool.Cleanup(parentID)
-}
-
-func basenameOf(p string) string {
-	for i := len(p) - 1; i >= 0; i-- {
-		if p[i] == '/' || p[i] == '\\' {
-			return p[i+1:]
-		}
-	}
-	return p
 }

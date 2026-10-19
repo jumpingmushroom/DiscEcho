@@ -9,3 +9,6 @@ func (o *Orchestrator) RunJob(jobID string) { o.runJob(jobID) }
 func (o *Orchestrator) FailEarly(ctx context.Context, jobID string, cause error) {
 	o.failEarly(ctx, jobID, cause)
 }
+
+// Concurrency returns the current transcode cap.
+func (c *Compute) Concurrency() int { return int(c.limit.Load()) }
