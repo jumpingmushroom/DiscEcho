@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-10-19
+
 ### Changed
 - Sega Saturn discs are now auto-detected (IP.BIN at sector 0). The unused
   Dreamcast/Xbox auto-detect probers were removed; those stay manual-override.
