@@ -185,6 +185,32 @@ func TestListJobLogs_NotFound(t *testing.T) {
 	}
 }
 
+// Regression: the response echoed the requested limit even though the
+// store caps a page at 2000 lines.
+func TestListJobLogs_ReportsEffectiveLimit(t *testing.T) {
+	h := apitestServer(t)
+	drv := seedDrive(t, h)
+	prof := seedProfile(t, h)
+	disc := seedDisc(t, h, drv.ID)
+	j := &state.Job{DiscID: disc.ID, DriveID: drv.ID, ProfileID: prof.ID}
+	if err := h.Store.CreateJob(context.Background(), j); err != nil {
+		t.Fatal(err)
+	}
+	r := chi.NewRouter()
+	r.Get("/api/jobs/{id}/logs", h.ListJobLogs)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/jobs/"+j.ID+"/logs?limit=999999", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	var resp api.JobLogsResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Limit != 2000 {
+		t.Errorf("limit = %d, want 2000 (store cap)", resp.Limit)
+	}
+}
+
 func TestDeleteJob_TerminalSucceedsAndPrunesOrphanDisc(t *testing.T) {
 	h := apitestServer(t)
 	drv := seedDrive(t, h)

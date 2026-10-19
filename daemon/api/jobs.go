@@ -174,6 +174,17 @@ func (h *Handlers) ListJobLogs(w http.ResponseWriter, r *http.Request) {
 		Limit:  parseIntOr(q.Get("limit"), 500),
 		Offset: parseIntOr(q.Get("offset"), 0),
 	}
+	// Mirror Store.ListLogLines' clamping so the response reports the
+	// page actually served, not the raw request.
+	switch {
+	case f.Limit <= 0:
+		f.Limit = 500
+	case f.Limit > 2000:
+		f.Limit = 2000
+	}
+	if f.Offset < 0 {
+		f.Offset = 0
+	}
 
 	lines, total, err := h.Store.ListLogLines(r.Context(), id, f)
 	if err != nil {
