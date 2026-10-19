@@ -32,9 +32,11 @@ type fakeDD struct {
 	content []byte
 	err     error
 	called  bool
+	total   int64
 }
 
-func (f *fakeDD) Copy(_ context.Context, _, outPath string, _ int64, _ tools.Sink) error {
+func (f *fakeDD) Copy(_ context.Context, _, outPath string, total int64, _ tools.Sink) error {
+	f.total = total
 	if f.err != nil {
 		return f.err
 	}
@@ -237,6 +239,25 @@ func TestRun_ShortHashInPath(t *testing.T) {
 	want := filepath.Join(libRoot, "VIDEOCD", "VIDEOCD [b94d27b9].iso")
 	if _, err := os.Stat(want); err != nil {
 		t.Errorf("expected file at %s: %v", want, err)
+	}
+}
+
+func TestRun_UsesInjectedSizer(t *testing.T) {
+	dd := &fakeDD{content: []byte("x")}
+	h := data.New(data.Deps{
+		DD:          dd,
+		Tools:       newRegistry(),
+		LibraryRoot: t.TempDir(),
+		WorkRoot:    t.TempDir(),
+		Sizer:       func(context.Context, string) int64 { return 42 },
+	})
+	prof := &state.Profile{OutputPathTemplate: "{{.Title}}.iso"}
+	disc := &state.Disc{ID: "disc-3", Type: state.DiscTypeData, Title: "X"}
+	if err := h.Run(context.Background(), &state.Drive{ID: "d1", DevPath: "/dev/sr0"}, disc, prof, testutil.NewRecordingSink()); err != nil {
+		t.Fatal(err)
+	}
+	if dd.total != 42 {
+		t.Errorf("DD total bytes = %d, want 42 from injected Sizer", dd.total)
 	}
 }
 

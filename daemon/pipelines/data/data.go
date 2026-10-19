@@ -200,7 +200,7 @@ func (h *Handler) Run(ctx context.Context, drv *state.Drive, disc *state.Disc, p
 	// Determine total disc size for dd progress reporting.
 	// If blockdev fails (e.g. in tests without a real device), we pass 0
 	// and dd progress percentage stays at 0 — the rip still completes.
-	totalBytes := blockSize(ctx, drv.DevPath)
+	totalBytes := h.deps.Sizer(ctx, drv.DevPath)
 
 	isoPath := filepath.Join(tmpdir, "disc.iso")
 	if h.deps.DD == nil {
