@@ -382,8 +382,7 @@ func TestBDMVHandler_Run_NoTitleAboveMin(t *testing.T) {
 }
 
 // BDMV output is always an archival MKV — the HandBrake encode must
-// keep every subtitle track on the disc, ignoring any configured
-// SubsLang language filter.
+// keep every subtitle track on the disc, never a language filter.
 func TestBDMVHandler_Run_KeepsAllSubtitles(t *testing.T) {
 	reg, _, _, hb := newRegistry()
 	h := bdmv.New(bdmv.Deps{
@@ -394,7 +393,6 @@ func TestBDMVHandler_Run_KeepsAllSubtitles(t *testing.T) {
 		Tools:         reg,
 		LibraryRoot:   t.TempDir(),
 		WorkRoot:      t.TempDir(),
-		SubsLang:      "eng", // must be ignored — BDMV output is archival MKV
 	})
 	prof := &state.Profile{
 		ID: "p-bd", DiscType: state.DiscTypeBDMV, Name: "BD-1080p",

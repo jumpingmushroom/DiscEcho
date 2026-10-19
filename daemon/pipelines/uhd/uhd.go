@@ -59,8 +59,6 @@ type Deps struct {
 	LibraryRoot    string
 	WorkRoot       string
 	LibraryProbe   func(string) error
-	URLsForTrigger func(ctx context.Context, trigger string) []string
-	SubsLang       string
 	AACS2KeyDB     string // path to KEYDB.cfg; checked at Identify-time
 	// ShouldEject gates the rip-end eject step; nil = always eject.
 	ShouldEject func(ctx context.Context) bool

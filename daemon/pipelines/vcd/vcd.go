@@ -47,13 +47,12 @@ type LabelProber interface {
 
 // Deps bundles the handler's dependencies.
 type Deps struct {
-	Ripper         Ripper
-	LabelProber    LabelProber
-	Tools          *tools.Registry // looked up: apprise, eject
-	LibraryRoot    string
-	WorkRoot       string
-	LibraryProbe   func(string) error
-	URLsForTrigger func(ctx context.Context, trigger string) []string
+	Ripper       Ripper
+	LabelProber  LabelProber
+	Tools        *tools.Registry // looked up: apprise, eject
+	LibraryRoot  string
+	WorkRoot     string
+	LibraryProbe func(string) error
 	// ShouldEject decides whether the rip-end eject tool runs. nil =
 	// always eject (legacy default).
 	ShouldEject func(ctx context.Context) bool

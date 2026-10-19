@@ -77,6 +77,3 @@ func (s *MultiTitleSink) Log(level state.LogLevel, format string, args ...any) {
 func (s *MultiTitleSink) SubStep(name string) {
 	s.inner.SubStep(name)
 }
-
-// SetNowForTest replaces the wall-clock source. Only used by tests.
-func (s *MultiTitleSink) SetNowForTest(now func() time.Time) { s.nowFn = now }

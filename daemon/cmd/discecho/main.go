@@ -125,8 +125,8 @@ func main() {
 		CDGameProber:    identify.NewDevCDGameProber(),
 	})
 
-	// urlsForTrigger is shared by every pipeline — looks up the
-	// Apprise URLs configured for a given event trigger.
+	// urlsForTrigger is shared by the orchestrator and compute pool —
+	// looks up the Apprise URLs configured for a given event trigger.
 	urlsForTrigger := func(ctx context.Context, trigger string) []string {
 		ns, err := store.ListNotificationsForTrigger(ctx, trigger)
 		if err != nil {
@@ -156,7 +156,6 @@ func main() {
 		Tools:                toolReg,
 		LibraryRoot:          cfg.LibraryMusic,
 		WorkRoot:             filepath.Join(cfg.DataPath, "work"),
-		URLsForTrigger:       urlsForTrigger,
 		ShouldEject:          shouldEjectOnFinish,
 		MusicBrainzBaseURL:   cfg.MusicBrainzBaseURL,
 		MusicBrainzUserAgent: cfg.MusicBrainzUserAgent,
@@ -202,7 +201,6 @@ func main() {
 		LibraryRoot:      cfg.LibraryMovies,
 		WorkRoot:         filepath.Join(cfg.DataPath, "work"),
 		SubsLang:         cfg.SubsLang,
-		URLsForTrigger:   urlsForTrigger,
 		MetadataStore:    store,
 		NVENCAvailable:   nvencAvailable,
 		ShouldEject:      shouldEjectOnFinish,
@@ -218,8 +216,6 @@ func main() {
 		Tools:          toolReg,
 		LibraryRoot:    cfg.LibraryMovies,
 		WorkRoot:       filepath.Join(cfg.DataPath, "work"),
-		SubsLang:       cfg.SubsLang,
-		URLsForTrigger: urlsForTrigger,
 		NVENCAvailable: nvencAvailable,
 		ShouldEject:    shouldEjectOnFinish,
 	}))
@@ -232,9 +228,7 @@ func main() {
 		Tools:          toolReg,
 		LibraryRoot:    cfg.LibraryMovies,
 		WorkRoot:       filepath.Join(cfg.DataPath, "work"),
-		SubsLang:       cfg.SubsLang,
 		AACS2KeyDB:     filepath.Join(cfg.MakeMKVDataDir, "KEYDB.cfg"),
-		URLsForTrigger: urlsForTrigger,
 		ShouldEject:    shouldEjectOnFinish,
 	}))
 
@@ -326,64 +320,59 @@ func main() {
 	dcIPBin := identify.NewDCIPBinReader()
 
 	pipeReg.Register(psx.New(psx.Deps{
-		Redumper:       redumperTool,
-		CHDMan:         chdmanTool,
-		SystemCNF:      sysCNFProber,
-		RedumpDB:       redumpDB,
-		BootCodeIndex:  bootCodeIndex,
-		Tools:          toolReg,
-		LibraryRoot:    cfg.LibraryGames,
-		WorkRoot:       filepath.Join(cfg.DataPath, "work"),
-		URLsForTrigger: urlsForTrigger,
-		ShouldEject:    shouldEjectOnFinish,
+		Redumper:      redumperTool,
+		CHDMan:        chdmanTool,
+		SystemCNF:     sysCNFProber,
+		RedumpDB:      redumpDB,
+		BootCodeIndex: bootCodeIndex,
+		Tools:         toolReg,
+		LibraryRoot:   cfg.LibraryGames,
+		WorkRoot:      filepath.Join(cfg.DataPath, "work"),
+		ShouldEject:   shouldEjectOnFinish,
 	}))
 	pipeReg.Register(ps2.New(ps2.Deps{
-		Redumper:       redumperTool,
-		CHDMan:         chdmanTool,
-		SystemCNF:      sysCNFProber,
-		RedumpDB:       redumpDB,
-		BootCodeIndex:  bootCodeIndex,
-		Tools:          toolReg,
-		LibraryRoot:    cfg.LibraryGames,
-		WorkRoot:       filepath.Join(cfg.DataPath, "work"),
-		URLsForTrigger: urlsForTrigger,
-		ShouldEject:    shouldEjectOnFinish,
+		Redumper:      redumperTool,
+		CHDMan:        chdmanTool,
+		SystemCNF:     sysCNFProber,
+		RedumpDB:      redumpDB,
+		BootCodeIndex: bootCodeIndex,
+		Tools:         toolReg,
+		LibraryRoot:   cfg.LibraryGames,
+		WorkRoot:      filepath.Join(cfg.DataPath, "work"),
+		ShouldEject:   shouldEjectOnFinish,
 	}))
 	pipeReg.Register(saturn.New(saturn.Deps{
-		Redumper:       redumperTool,
-		CHDMan:         chdmanTool,
-		SaturnProber:   identify.NewDevSaturnProber(),
-		RedumpDB:       redumpDB,
-		BootCodeIndex:  bootCodeIndex,
-		Tools:          toolReg,
-		LibraryRoot:    cfg.LibraryGames,
-		WorkRoot:       filepath.Join(cfg.DataPath, "work"),
-		URLsForTrigger: urlsForTrigger,
-		ShouldEject:    shouldEjectOnFinish,
+		Redumper:      redumperTool,
+		CHDMan:        chdmanTool,
+		SaturnProber:  identify.NewDevSaturnProber(),
+		RedumpDB:      redumpDB,
+		BootCodeIndex: bootCodeIndex,
+		Tools:         toolReg,
+		LibraryRoot:   cfg.LibraryGames,
+		WorkRoot:      filepath.Join(cfg.DataPath, "work"),
+		ShouldEject:   shouldEjectOnFinish,
 	}))
 	pipeReg.Register(dreamcast.New(dreamcast.Deps{
-		Redumper:       redumperTool,
-		CHDMan:         chdmanTool,
-		RedumpDB:       redumpDB,
-		IPBin:          dcIPBin,
-		BootCodeIndex:  bootCodeIndex,
-		Tools:          toolReg,
-		LibraryRoot:    cfg.LibraryGames,
-		WorkRoot:       filepath.Join(cfg.DataPath, "work"),
-		URLsForTrigger: urlsForTrigger,
-		ShouldEject:    shouldEjectOnFinish,
-		DiscStore:      store,
+		Redumper:      redumperTool,
+		CHDMan:        chdmanTool,
+		RedumpDB:      redumpDB,
+		IPBin:         dcIPBin,
+		BootCodeIndex: bootCodeIndex,
+		Tools:         toolReg,
+		LibraryRoot:   cfg.LibraryGames,
+		WorkRoot:      filepath.Join(cfg.DataPath, "work"),
+		ShouldEject:   shouldEjectOnFinish,
+		DiscStore:     store,
 	}))
 	pipeReg.Register(xbox.New(xbox.Deps{
-		Redumper:       redumperTool,
-		XboxProber:     &xbox.IsoinfoXboxProber{Bin: cfg.IsoInfoBin},
-		RedumpDB:       redumpDB,
-		BootCodeIndex:  bootCodeIndex,
-		Tools:          toolReg,
-		LibraryRoot:    cfg.LibraryGames,
-		WorkRoot:       filepath.Join(cfg.DataPath, "work"),
-		URLsForTrigger: urlsForTrigger,
-		ShouldEject:    shouldEjectOnFinish,
+		Redumper:      redumperTool,
+		XboxProber:    &xbox.IsoinfoXboxProber{Bin: cfg.IsoInfoBin},
+		RedumpDB:      redumpDB,
+		BootCodeIndex: bootCodeIndex,
+		Tools:         toolReg,
+		LibraryRoot:   cfg.LibraryGames,
+		WorkRoot:      filepath.Join(cfg.DataPath, "work"),
+		ShouldEject:   shouldEjectOnFinish,
 	}))
 	// CD-only consoles: no boot code, so PostRipIdentify = true (Redump MD5
 	// lookup fills title/year after the rip). All rip via redumper CD mode →
@@ -414,32 +403,29 @@ func main() {
 			Tools:           toolReg,
 			LibraryRoot:     cfg.LibraryGames,
 			WorkRoot:        filepath.Join(cfg.DataPath, "work"),
-			URLsForTrigger:  urlsForTrigger,
 			ShouldEject:     shouldEjectOnFinish,
 			DiscStore:       store,
 		}))
 	}
 
 	pipeReg.Register(data.New(data.Deps{
-		DD:             &tools.DDRescue{Bin: cfg.DDRescueBin},
-		LabelProber:    &data.IsoinfoLabelProber{Bin: cfg.IsoInfoBin},
-		Tools:          toolReg,
-		LibraryRoot:    cfg.LibraryData,
-		WorkRoot:       filepath.Join(cfg.DataPath, "work"),
-		URLsForTrigger: urlsForTrigger,
-		ShouldEject:    shouldEjectOnFinish,
+		DD:          &tools.DDRescue{Bin: cfg.DDRescueBin},
+		LabelProber: &data.IsoinfoLabelProber{Bin: cfg.IsoInfoBin},
+		Tools:       toolReg,
+		LibraryRoot: cfg.LibraryData,
+		WorkRoot:    filepath.Join(cfg.DataPath, "work"),
+		ShouldEject: shouldEjectOnFinish,
 	}))
 
 	// VCD/SVCD → vcdxrip extracts the MPEG tracks (no transcode). Video
 	// media, so it lands under the movies root alongside DVD/BD/UHD.
 	pipeReg.Register(vcd.New(vcd.Deps{
-		Ripper:         &tools.VCDXRip{Bin: cfg.VCDXRipBin},
-		LabelProber:    &data.IsoinfoLabelProber{Bin: cfg.IsoInfoBin},
-		Tools:          toolReg,
-		LibraryRoot:    cfg.LibraryMovies,
-		WorkRoot:       filepath.Join(cfg.DataPath, "work"),
-		URLsForTrigger: urlsForTrigger,
-		ShouldEject:    shouldEjectOnFinish,
+		Ripper:      &tools.VCDXRip{Bin: cfg.VCDXRipBin},
+		LabelProber: &data.IsoinfoLabelProber{Bin: cfg.IsoInfoBin},
+		Tools:       toolReg,
+		LibraryRoot: cfg.LibraryMovies,
+		WorkRoot:    filepath.Join(cfg.DataPath, "work"),
+		ShouldEject: shouldEjectOnFinish,
 	}))
 
 	// Spool + Compute pool back the splittable rip→transcode flow. The

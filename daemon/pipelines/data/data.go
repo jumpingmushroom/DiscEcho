@@ -77,13 +77,12 @@ func (p *IsoinfoLabelProber) Probe(ctx context.Context, devPath string) (string,
 
 // Deps bundles the handler's dependencies.
 type Deps struct {
-	DD             DDCopier
-	LabelProber    LabelProber
-	Tools          *tools.Registry // looked up: apprise, eject
-	LibraryRoot    string
-	WorkRoot       string
-	LibraryProbe   func(string) error
-	URLsForTrigger func(ctx context.Context, trigger string) []string
+	DD           DDCopier
+	LabelProber  LabelProber
+	Tools        *tools.Registry // looked up: apprise, eject
+	LibraryRoot  string
+	WorkRoot     string
+	LibraryProbe func(string) error
 	// ShouldEject decides whether the rip-end eject tool runs. nil =
 	// always eject (legacy default). Real builds inject a closure that
 	// honours operation.mode + rip.eject_on_finish.

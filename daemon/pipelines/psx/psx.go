@@ -28,16 +28,15 @@ type Handler = cdgame.Handler
 
 // Deps bundles the handler's dependencies. Shape preserved for callers.
 type Deps struct {
-	Redumper       cdgame.RedumperRipper
-	CHDMan         cdgame.CHDManCompressor
-	SystemCNF      identify.SystemCNFProber
-	RedumpDB       *identify.RedumpDB
-	BootCodeIndex  *identify.BootCodeIndex // Tier-2 fallback; DuckStation provides cover URLs
-	Tools          *tools.Registry         // looked up: apprise, eject
-	LibraryRoot    string
-	WorkRoot       string
-	LibraryProbe   func(string) error
-	URLsForTrigger func(ctx context.Context, trigger string) []string
+	Redumper      cdgame.RedumperRipper
+	CHDMan        cdgame.CHDManCompressor
+	SystemCNF     identify.SystemCNFProber
+	RedumpDB      *identify.RedumpDB
+	BootCodeIndex *identify.BootCodeIndex // Tier-2 fallback; DuckStation provides cover URLs
+	Tools         *tools.Registry         // looked up: apprise, eject
+	LibraryRoot   string
+	WorkRoot      string
+	LibraryProbe  func(string) error
 	// ShouldEject gates the rip-end eject step; nil = always eject.
 	ShouldEject func(ctx context.Context) bool
 }
@@ -52,15 +51,14 @@ func New(d Deps) *cdgame.Handler {
 			redumpDB:      d.RedumpDB,
 			bootCodeIndex: d.BootCodeIndex,
 		},
-		Redumper:       d.Redumper,
-		CHDMan:         d.CHDMan,
-		RedumpDB:       d.RedumpDB,
-		Tools:          d.Tools,
-		LibraryRoot:    d.LibraryRoot,
-		WorkRoot:       d.WorkRoot,
-		LibraryProbe:   d.LibraryProbe,
-		URLsForTrigger: d.URLsForTrigger,
-		ShouldEject:    d.ShouldEject,
+		Redumper:     d.Redumper,
+		CHDMan:       d.CHDMan,
+		RedumpDB:     d.RedumpDB,
+		Tools:        d.Tools,
+		LibraryRoot:  d.LibraryRoot,
+		WorkRoot:     d.WorkRoot,
+		LibraryProbe: d.LibraryProbe,
+		ShouldEject:  d.ShouldEject,
 	})
 }
 

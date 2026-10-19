@@ -48,8 +48,6 @@ type Deps struct {
 	LibraryRoot    string
 	WorkRoot       string
 	LibraryProbe   func(string) error
-	URLsForTrigger func(ctx context.Context, trigger string) []string
-	SubsLang       string
 	// ShouldEject gates the rip-end eject step; nil = always eject.
 	ShouldEject func(ctx context.Context) bool
 

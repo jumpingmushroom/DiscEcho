@@ -70,10 +70,9 @@ type Deps struct {
 	RedumpDB *identify.RedumpDB // post-rip MD5 verify (boot-code keyed)
 	Tools    *tools.Registry    // looked up: apprise, eject
 
-	LibraryRoot    string
-	WorkRoot       string
-	LibraryProbe   func(string) error
-	URLsForTrigger func(ctx context.Context, trigger string) []string
+	LibraryRoot  string
+	WorkRoot     string
+	LibraryProbe func(string) error
 	// ShouldEject gates the rip-end eject step; nil = always eject.
 	ShouldEject func(ctx context.Context) bool
 	// DiscStore persists a post-rip identify hit to the disc row. Optional.

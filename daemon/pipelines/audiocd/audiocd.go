@@ -21,13 +21,12 @@ import (
 
 // Deps bundles the handler's dependencies for mock injection.
 type Deps struct {
-	TOC            identify.TOCReader
-	MB             identify.MusicBrainzClient
-	Tools          *tools.Registry
-	LibraryRoot    string
-	WorkRoot       string
-	LibraryProbe   func(string) error                                 // defaults to pipelines.ProbeWritable
-	URLsForTrigger func(ctx context.Context, trigger string) []string // returns Apprise URLs; nil → no notifications
+	TOC          identify.TOCReader
+	MB           identify.MusicBrainzClient
+	Tools        *tools.Registry
+	LibraryRoot  string
+	WorkRoot     string
+	LibraryProbe func(string) error // defaults to pipelines.ProbeWritable
 	// ShouldEject gates the rip-end eject step; nil = always eject.
 	ShouldEject func(ctx context.Context) bool
 	// MusicBrainzBaseURL + MusicBrainzUserAgent feed the cover-art

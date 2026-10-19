@@ -70,7 +70,6 @@ type Deps struct {
 	LibraryRoot      string
 	WorkRoot         string
 	LibraryProbe     func(string) error
-	URLsForTrigger   func(ctx context.Context, trigger string) []string
 	SubsLang         string        // e.g. "eng"; empty → no --subtitle-lang-list flag
 	MetadataStore    MetadataStore // optional; pipeline persists scan title list when set
 	// ShouldEject gates the rip-end eject step; nil = always eject.
