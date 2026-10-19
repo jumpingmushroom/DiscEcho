@@ -548,4 +548,18 @@ describe('AwaitingDecisionCard disc-type override', () => {
     expect(spy).toHaveBeenCalledWith('disc-data', 'PSX');
     spy.mockRestore();
   });
+
+  it('choosing a type cancels the auto-rip countdown', async () => {
+    settings.set({ 'operation.mode': 'batch' });
+    // Re-identify is slow; keep it pending past the 8 s countdown.
+    const spy = vi.spyOn(store, 'setDiscType').mockReturnValue(new Promise(() => {}));
+    const startSpy = vi.spyOn(store, 'startDisc');
+    const { getByTestId } = render(AwaitingDecisionCard, { disc: dataDisc });
+    await tick();
+    await fireEvent.change(getByTestId('disc-type-override'), { target: { value: 'PSX' } });
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(startSpy).not.toHaveBeenCalled();
+    spy.mockRestore();
+    startSpy.mockRestore();
+  });
 });

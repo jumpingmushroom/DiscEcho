@@ -275,7 +275,6 @@
     } catch (e) {
       scanError = (e as Error).message;
       scanning = false;
-      cancelled = false;
     }
   }
 
@@ -383,6 +382,10 @@
   async function onOverrideType(): Promise<void> {
     const value = overrideValue;
     if (!value) return;
+    // The re-identify behind setDiscType can take minutes; without this the
+    // countdown would auto-rip the disc under its old type meanwhile.
+    cancelled = true;
+    clearInterval(timer);
     overrideBusy = true;
     overrideError = '';
     try {
