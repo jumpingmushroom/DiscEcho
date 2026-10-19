@@ -578,12 +578,12 @@ func seedNotifications(ctx context.Context, store *state.Store, urls string) err
 // WriteMakeMKVBetaKey writes <dataDir>/settings.conf with
 // app_Key = "<key>" and mirrors it into <dataDir>/.MakeMKV/settings.conf
 // (the path makemkvcon actually loads on every invocation). Safe to
-// call repeatedly — overwrites in place. Empty key removes the app_Key
-// line from both files (other lines kept, missing files ignored) so
-// deleting the credential actually unregisters makemkvcon.
+// call repeatedly — overwrites in place. Empty key is a no-op so boot
+// with no configured key leaves a hand-registered key alone; use
+// RemoveMakeMKVBetaKey to unregister.
 func WriteMakeMKVBetaKey(dataDir, key string) error {
 	if key == "" {
-		return removeMakeMKVAppKey(dataDir)
+		return nil
 	}
 	if dataDir == "" {
 		return fmt.Errorf("makemkv data dir not set")
@@ -622,9 +622,10 @@ func WriteMakeMKVBetaKey(dataDir, key string) error {
 	return nil
 }
 
-// removeMakeMKVAppKey strips app_Key lines from the two settings.conf
-// files WriteMakeMKVBetaKey manages.
-func removeMakeMKVAppKey(dataDir string) error {
+// RemoveMakeMKVBetaKey strips app_Key lines from the two settings.conf
+// files WriteMakeMKVBetaKey manages (other lines kept, missing files
+// ignored) so deleting the credential actually unregisters makemkvcon.
+func RemoveMakeMKVBetaKey(dataDir string) error {
 	if dataDir == "" {
 		return nil
 	}

@@ -34,3 +34,34 @@ func TestMakeMKVAdapter_EmptyKeyDoesNotWrite(t *testing.T) {
 		t.Errorf("expected no settings.conf, stat err=%v", err)
 	}
 }
+
+// Boot with no configured key must not strip a key registered by hand;
+// only clearing a previously-set credential unregisters makemkvcon.
+func TestMakeMKVAdapter_EmptyKeyAtBootKeepsManualKey(t *testing.T) {
+	dir := t.TempDir()
+	conf := filepath.Join(dir, "settings.conf")
+	if err := os.WriteFile(conf, []byte("app_Key = \"M-MANUAL\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	adapter := integrations.MakeMKVAdapter(dir)
+	if err := adapter(map[string]string{}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(conf); !strings.Contains(string(b), "M-MANUAL") {
+		t.Errorf("manual key stripped at boot: %q", b)
+	}
+}
+
+func TestMakeMKVAdapter_ClearingSetKeyRemovesIt(t *testing.T) {
+	dir := t.TempDir()
+	adapter := integrations.MakeMKVAdapter(dir)
+	if err := adapter(map[string]string{"beta_key": "T-NEW-KEY"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter(map[string]string{}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "settings.conf")); strings.Contains(string(b), "app_Key") {
+		t.Errorf("key not removed after clear: %q", b)
+	}
+}

@@ -1007,9 +1007,9 @@ func TestWriteMakeMKVBetaKey_EmptyKey_NoOp(t *testing.T) {
 	}
 }
 
-// Deleting the credential (empty key) must unregister makemkvcon: the
-// app_Key line goes from both files, other settings stay.
-func TestWriteMakeMKVBetaKey_EmptyKey_RemovesExistingKey(t *testing.T) {
+// Deleting the credential must unregister makemkvcon: the app_Key line
+// goes from both files, other settings stay.
+func TestRemoveMakeMKVBetaKey_RemovesExistingKey(t *testing.T) {
 	dir := t.TempDir()
 	if err := settings.WriteMakeMKVBetaKey(dir, "T-FAKEKEY"); err != nil {
 		t.Fatal(err)
@@ -1020,7 +1020,7 @@ func TestWriteMakeMKVBetaKey_EmptyKey_RemovesExistingKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := settings.WriteMakeMKVBetaKey(dir, ""); err != nil {
+	if err := settings.RemoveMakeMKVBetaKey(dir); err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range []string{filepath.Join(dir, "settings.conf"), mirror} {
