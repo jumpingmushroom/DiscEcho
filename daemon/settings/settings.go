@@ -578,12 +578,12 @@ func seedNotifications(ctx context.Context, store *state.Store, urls string) err
 // WriteMakeMKVBetaKey writes <dataDir>/settings.conf with
 // app_Key = "<key>" and mirrors it into <dataDir>/.MakeMKV/settings.conf
 // (the path makemkvcon actually loads on every invocation). Safe to
-// call repeatedly — overwrites in place. Empty key is a no-op (returns
-// nil without touching the filesystem) so callers can plug in an
-// unset credential without a guard.
+// call repeatedly — overwrites in place. Empty key removes the app_Key
+// line from both files (other lines kept, missing files ignored) so
+// deleting the credential actually unregisters makemkvcon.
 func WriteMakeMKVBetaKey(dataDir, key string) error {
 	if key == "" {
-		return nil
+		return removeMakeMKVAppKey(dataDir)
 	}
 	if dataDir == "" {
 		return fmt.Errorf("makemkv data dir not set")
@@ -618,6 +618,38 @@ func WriteMakeMKVBetaKey(dataDir, key string) error {
 	dotConf := filepath.Join(dotDir, "settings.conf")
 	if err := os.WriteFile(dotConf, []byte(content), 0o600); err != nil {
 		return fmt.Errorf("write %s: %w", dotConf, err)
+	}
+	return nil
+}
+
+// removeMakeMKVAppKey strips app_Key lines from the two settings.conf
+// files WriteMakeMKVBetaKey manages.
+func removeMakeMKVAppKey(dataDir string) error {
+	if dataDir == "" {
+		return nil
+	}
+	paths := []string{filepath.Join(dataDir, "settings.conf")}
+	if parent := filepath.Dir(dataDir); parent != "" && parent != "." {
+		paths = append(paths, filepath.Join(parent, ".MakeMKV", "settings.conf"))
+	}
+	for _, p := range paths {
+		b, err := os.ReadFile(p)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("read %s: %w", p, err)
+		}
+		lines := strings.SplitAfter(string(b), "\n")
+		kept := slices.DeleteFunc(lines, func(l string) bool {
+			return strings.HasPrefix(strings.TrimSpace(l), "app_Key")
+		})
+		if len(kept) == len(lines) {
+			continue
+		}
+		if err := os.WriteFile(p, []byte(strings.Join(kept, "")), 0o600); err != nil {
+			return fmt.Errorf("write %s: %w", p, err)
+		}
 	}
 	return nil
 }

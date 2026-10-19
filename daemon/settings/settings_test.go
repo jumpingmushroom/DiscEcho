@@ -1007,6 +1007,37 @@ func TestWriteMakeMKVBetaKey_EmptyKey_NoOp(t *testing.T) {
 	}
 }
 
+// Deleting the credential (empty key) must unregister makemkvcon: the
+// app_Key line goes from both files, other settings stay.
+func TestWriteMakeMKVBetaKey_EmptyKey_RemovesExistingKey(t *testing.T) {
+	dir := t.TempDir()
+	if err := settings.WriteMakeMKVBetaKey(dir, "T-FAKEKEY"); err != nil {
+		t.Fatal(err)
+	}
+	mirror := filepath.Join(filepath.Dir(dir), ".MakeMKV", "settings.conf")
+	if err := os.WriteFile(mirror,
+		[]byte("app_DataDir = \"/x\"\napp_Key = \"T-FAKEKEY\"\napp_Lang = \"eng\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := settings.WriteMakeMKVBetaKey(dir, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{filepath.Join(dir, "settings.conf"), mirror} {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), "app_Key") {
+			t.Errorf("%s still has app_Key: %q", p, b)
+		}
+	}
+	b, _ := os.ReadFile(mirror)
+	if string(b) != "app_DataDir = \"/x\"\napp_Lang = \"eng\"\n" {
+		t.Errorf("other settings lost: %q", b)
+	}
+}
+
 func TestLoad_IGDB(t *testing.T) {
 	store := openStore(t)
 	dataDir := t.TempDir()
