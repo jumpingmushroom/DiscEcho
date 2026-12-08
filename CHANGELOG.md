@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- The mobile profile editor now has Name and Enabled fields. Without them,
+  creating a profile on a phone always failed (silently), and existing
+  profiles could not be renamed or enabled/disabled.
+
 ## [0.34.0] - 2026-10-19
 
 ### Changed

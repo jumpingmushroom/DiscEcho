@@ -143,6 +143,57 @@ describe('ProfileEditor', () => {
     );
   });
 
+  it('chromeless (mobile) create renders a Name field and shows its 422 error', async () => {
+    fetchSpy.mockResolvedValueOnce({
+      ok: false,
+      status: 422,
+      text: async () => '{"name":"required"}',
+    });
+    const { getByLabelText, component, container } = render(ProfileEditor, {
+      profile: null,
+      creating: true,
+      chromeless: true,
+    });
+
+    expect(getByLabelText('Name')).toBeInTheDocument();
+    await component.onSave();
+    await flush();
+    expect(container.textContent).toMatch(/required/);
+    expect(container.textContent).not.toMatch(/Save rejected/);
+  });
+
+  it('chromeless (mobile) edit lets the profile be renamed', async () => {
+    fetchSpy.mockResolvedValueOnce({ ok: true, status: 200, json: async () => seed });
+    const { getByLabelText, component } = render(ProfileEditor, {
+      profile: seed,
+      creating: false,
+      chromeless: true,
+    });
+
+    await fireEvent.input(getByLabelText('Name'), { target: { value: 'CD-FLAC renamed' } });
+    await component.onSave();
+    await flush();
+    const body = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string);
+    expect(body.name).toBe('CD-FLAC renamed');
+  });
+
+  it('chromeless (mobile) edit lets the profile be disabled', async () => {
+    fetchSpy.mockResolvedValueOnce({ ok: true, status: 200, json: async () => seed });
+    const { getByLabelText, component } = render(ProfileEditor, {
+      profile: seed,
+      creating: false,
+      chromeless: true,
+    });
+
+    const toggle = getByLabelText('Enabled') as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    await fireEvent.click(toggle);
+    await component.onSave();
+    await flush();
+    const body = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string);
+    expect(body.enabled).toBe(false);
+  });
+
   it('Save with 422 surfaces field errors against typed container field', async () => {
     fetchSpy.mockResolvedValueOnce({
       ok: false,

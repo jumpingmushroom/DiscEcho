@@ -486,6 +486,25 @@
     {/if}
 
     <div class="space-y-7">
+      {#if chromeless}
+        <!-- The chromeless header strip drops the name input and Enabled
+             toggle; without these rows mobile couldn't name, rename, or
+             enable/disable a profile. -->
+        <FormSection title="Profile">
+          <FormRow label="Name" error={fieldErrors.name}>
+            <input
+              name="name"
+              type="text"
+              aria-label="Name"
+              bind:value={working.name}
+              class={inputClass}
+            />
+          </FormRow>
+          <FormRow label="Enabled">
+            <input type="checkbox" aria-label="Enabled" bind:checked={working.enabled} />
+          </FormRow>
+        </FormSection>
+      {/if}
       {#if requirement}
         <Callout tone={requirement.tone} title={requirement.title}>
           <ul class="space-y-1">
