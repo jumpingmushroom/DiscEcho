@@ -1,62 +1,46 @@
-// Minimal fetch wrappers. No auth header in M1.2; the daemon either
-// runs with DISCECHO_AUTH_DISABLED=true or sits behind a reverse proxy
-// that handles auth.
-
 import type { DiscHistoryResponse } from './wire';
+import { authState } from './auth';
 
-async function checkResponse(res: Response): Promise<Response> {
+// X-DiscEcho is required by the daemon on cookie-authenticated mutations.
+async function request(path: string, init: RequestInit): Promise<Response> {
+  const res = await fetch(path, {
+    ...init,
+    headers: { ...(init.headers as Record<string, string>), 'X-DiscEcho': '1' },
+  });
   if (!res.ok) {
+    if (res.status === 401) authState.set('required');
     const body = await res.text().catch(() => '');
     throw new Error(`HTTP ${res.status}: ${body}`);
   }
   return res;
 }
 
+const JSON_HEADERS = { 'Content-Type': 'application/json' };
+
+async function sendJSON<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const init: RequestInit = { method, headers: JSON_HEADERS };
+  if (body !== undefined) init.body = JSON.stringify(body);
+  const res = await request(path, init);
+  if (res.status === 204) return undefined as T;
+  return res.json() as Promise<T>;
+}
+
 export async function apiGet<T>(path: string): Promise<T> {
-  const res = await fetch(path, { method: 'GET' });
-  await checkResponse(res);
+  const res = await request(path, { method: 'GET' });
   return res.json() as Promise<T>;
 }
 
-export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
-  const init: RequestInit = {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-  };
-  if (body !== undefined) {
-    init.body = JSON.stringify(body);
-  }
-  const res = await fetch(path, init);
-  await checkResponse(res);
-  if (res.status === 204) return undefined as T;
-  return res.json() as Promise<T>;
-}
+export const apiPost = <T>(path: string, body?: unknown): Promise<T> =>
+  sendJSON<T>('POST', path, body);
 
-export async function apiPut<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(path, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  await checkResponse(res);
-  if (res.status === 204) return undefined as T;
-  return res.json() as Promise<T>;
-}
+export const apiPut = <T>(path: string, body: unknown): Promise<T> =>
+  sendJSON<T>('PUT', path, body);
 
-export async function apiPatch<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(path, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  await checkResponse(res);
-  if (res.status === 204) return undefined as T;
-  return res.json() as Promise<T>;
-}
+export const apiPatch = <T>(path: string, body: unknown): Promise<T> =>
+  sendJSON<T>('PATCH', path, body);
 
 export async function apiDelete(path: string): Promise<void> {
-  const res = await fetch(path, { method: 'DELETE' });
-  await checkResponse(res);
+  await request(path, { method: 'DELETE' });
 }
 
 /**

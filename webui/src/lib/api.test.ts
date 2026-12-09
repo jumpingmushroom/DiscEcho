@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { apiGet, apiPost, apiDelete, apiPut, parseValidationErrors } from './api';
+import { get } from 'svelte/store';
+import { apiGet, apiPost, apiDelete, apiPut, apiPatch, parseValidationErrors } from './api';
+import { authState } from './auth';
 
 describe('api helpers', () => {
   let fetchSpy: ReturnType<typeof vi.fn>;
@@ -128,5 +130,49 @@ describe('apiPut', () => {
       text: async () => '{"format":"bad"}',
     });
     await expect(apiPut('/api/x', {})).rejects.toThrow(/HTTP 422/);
+  });
+});
+
+describe('auth integration', () => {
+  let fetchSpy: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    authState.set('open');
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('sends X-DiscEcho on every verb', async () => {
+    fetchSpy.mockResolvedValue({ ok: true, status: 204, json: async () => ({}) });
+    await apiGet('/a');
+    await apiPost('/a', {});
+    await apiPut('/a', {});
+    await apiPatch('/a', {});
+    await apiDelete('/a');
+    expect(fetchSpy).toHaveBeenCalledTimes(5);
+    for (const [, init] of fetchSpy.mock.calls) {
+      expect((init as RequestInit).headers).toEqual(expect.objectContaining({ 'X-DiscEcho': '1' }));
+    }
+    for (const i of [1, 2, 3]) {
+      expect((fetchSpy.mock.calls[i][1] as RequestInit).headers).toEqual(
+        expect.objectContaining({ 'Content-Type': 'application/json' }),
+      );
+    }
+  });
+
+  it('401 flips authState to required', async () => {
+    fetchSpy.mockResolvedValueOnce({ ok: false, status: 401, text: async () => 'unauthorized' });
+    await expect(apiGet('/a')).rejects.toThrow(/HTTP 401: unauthorized/);
+    expect(get(authState)).toBe('required');
+  });
+
+  it('non-401 errors leave authState alone', async () => {
+    fetchSpy.mockResolvedValueOnce({ ok: false, status: 500, text: async () => 'oops' });
+    await expect(apiGet('/a')).rejects.toThrow(/500/);
+    expect(get(authState)).toBe('open');
   });
 });
