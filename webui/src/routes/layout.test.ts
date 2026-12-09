@@ -92,6 +92,17 @@ describe('+layout auth gate', () => {
     expect(bootstrapMock).toHaveBeenCalledTimes(2);
   });
 
+  it('stays connected when the state flips from signed-in to open', async () => {
+    checkAuthResolves('signed-in');
+    render(Layout);
+    await waitFor(() => expect(connectMock).toHaveBeenCalledTimes(1));
+    authState.set('open');
+    await tick();
+    expect(bootstrapMock).toHaveBeenCalledTimes(1);
+    expect(connectMock).toHaveBeenCalledTimes(1);
+    expect(disconnectMock).not.toHaveBeenCalled();
+  });
+
   it('renders nothing but background while checking', async () => {
     checkAuthMock.mockReturnValue(new Promise(() => {}));
     const { container, queryByTestId, queryByText } = render(Layout);

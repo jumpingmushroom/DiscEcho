@@ -39,6 +39,20 @@ describe('auth', () => {
     expect(await checkAuth()).toBe('open');
   });
 
+  it('checkAuth keeps signed-in on network error', async () => {
+    authState.set('signed-in');
+    fetchSpy.mockRejectedValueOnce(new TypeError('network'));
+    expect(await checkAuth()).toBe('signed-in');
+    expect(get(authState)).toBe('signed-in');
+  });
+
+  it('checkAuth keeps signed-in on non-200', async () => {
+    authState.set('signed-in');
+    fetchSpy.mockResolvedValueOnce({ ok: false, status: 502 });
+    expect(await checkAuth()).toBe('signed-in');
+    expect(get(authState)).toBe('signed-in');
+  });
+
   it('signIn true on 204 and sets signed-in', async () => {
     fetchSpy.mockResolvedValueOnce({ ok: true, status: 204 });
     expect(await signIn('tok')).toBe(true);
@@ -70,5 +84,12 @@ describe('auth', () => {
     expect(url).toBe('/api/auth');
     expect((init as RequestInit).method).toBe('DELETE');
     expect(get(authState)).toBe('required');
+  });
+
+  it('signOut rejects and keeps state when DELETE fails', async () => {
+    authState.set('signed-in');
+    fetchSpy.mockResolvedValueOnce({ ok: false, status: 502 });
+    await expect(signOut()).rejects.toThrow(/502/);
+    expect(get(authState)).toBe('signed-in');
   });
 });

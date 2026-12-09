@@ -1,4 +1,4 @@
-import { writable } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 
 export type AuthState = 'checking' | 'open' | 'signed-in' | 'required';
 
@@ -9,7 +9,9 @@ export const authState = writable<AuthState>('checking');
 const CSRF = { 'X-DiscEcho': '1' };
 
 export async function checkAuth(): Promise<AuthState> {
-  let next: AuthState = 'open'; // unreachable daemon keeps today's behaviour
+  // Unreachable daemon: 'open' only at startup; mid-session (e.g. a daemon
+  // restart seen by the SSE burst check) keep the current state.
+  let next: AuthState = get(authState) === 'checking' ? 'open' : get(authState);
   try {
     const res = await fetch('/api/auth', { method: 'GET' });
     if (res.ok && res.status === 200) {
@@ -38,6 +40,7 @@ export async function signIn(token: string): Promise<boolean> {
 }
 
 export async function signOut(): Promise<void> {
-  await fetch('/api/auth', { method: 'DELETE', headers: CSRF });
+  const res = await fetch('/api/auth', { method: 'DELETE', headers: CSRF });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
   authState.set('required');
 }
