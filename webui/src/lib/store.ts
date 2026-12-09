@@ -1,6 +1,7 @@
 import { writable, derived, get, type Readable } from 'svelte/store';
 import { apiGet, apiPost, apiPut, apiDelete } from './api';
 import { connectSSE, type LiveStatus } from './sse';
+import { checkAuth } from './auth';
 import type {
   Drive,
   Disc,
@@ -420,8 +421,19 @@ function upsertById<T extends { id: string }>(arr: T[], item: T): T[] {
 // ----- Connection lifecycle ------------------------------------------------
 
 export function connect(): () => void {
+  // One /api/auth check per error burst: EventSource can't see the 401, so
+  // ask whether auth was lost, without hammering a daemon that is simply down.
+  let checkedThisBurst = false;
   const conn = connectSSE('/api/events', SSE_EVENT_NAMES, handleSSEEvent, {
-    onStatusChange: (s) => liveStatus.set(s),
+    onStatusChange: (s) => {
+      liveStatus.set(s);
+      if (s === 'live') checkedThisBurst = false;
+      if (s !== 'reconnecting' || checkedThisBurst) return;
+      checkedThisBurst = true;
+      void checkAuth().then((a) => {
+        if (a === 'required') conn.close();
+      });
+    },
   });
   // Five-minute fallback poll so library.total_bytes drift from external
   // file changes eventually surfaces. SSE-driven refreshes are the

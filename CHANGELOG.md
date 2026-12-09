@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- When `DISCECHO_TOKEN` is set, the web UI now shows a sign-in screen instead
+  of an empty dashboard, and keeps you signed in with a cookie session (sign
+  out from Settings). API clients that authenticate with that cookie must send
+  `X-DiscEcho: 1` on POST/PUT/PATCH/DELETE; Bearer-token clients are unaffected.
+
 ### Fixed
 - The mobile profile editor now has Name and Enabled fields. Without them,
   creating a profile on a phone always failed (silently), and existing

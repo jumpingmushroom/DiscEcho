@@ -26,7 +26,16 @@ import {
   clearHistory,
   manualIdentify,
   ensureLogBackfill,
+  connect,
 } from './store';
+import { connectSSE, type SSEOptions } from './sse';
+import { checkAuth } from './auth';
+
+vi.mock('./sse', () => ({ connectSSE: vi.fn() }));
+vi.mock('./auth', async () => {
+  const actual = await vi.importActual<typeof import('./auth')>('./auth');
+  return { ...actual, checkAuth: vi.fn() };
+});
 import type { Drive, Job, Disc, Profile } from './wire';
 
 const seedDrive: Drive = {
@@ -925,5 +934,48 @@ describe('ensureLogBackfill', () => {
     });
     await Promise.all([first, second]);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('connect auth check', () => {
+  const closeMock = vi.fn();
+  let opts: SSEOptions;
+
+  beforeEach(() => {
+    reset();
+    closeMock.mockReset();
+    vi.mocked(checkAuth).mockReset();
+    vi.mocked(connectSSE)
+      .mockReset()
+      .mockImplementation((_url, _names, _handler, o) => {
+        opts = o ?? {};
+        return { close: closeMock };
+      });
+  });
+
+  it('SSE error with lost auth closes connection', async () => {
+    vi.mocked(checkAuth).mockResolvedValue('required');
+    const disconnect = connect();
+    opts.onStatusChange?.('reconnecting');
+    expect(get(liveStatus)).toBe('reconnecting');
+    await vi.waitFor(() => expect(closeMock).toHaveBeenCalled());
+    disconnect();
+  });
+
+  it('SSE error with server unreachable keeps state and checks once', async () => {
+    vi.mocked(checkAuth).mockResolvedValue('open');
+    const disconnect = connect();
+    opts.onStatusChange?.('reconnecting');
+    opts.onStatusChange?.('reconnecting');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(checkAuth).toHaveBeenCalledTimes(1);
+    expect(closeMock).not.toHaveBeenCalled();
+    opts.onStatusChange?.('live');
+    opts.onStatusChange?.('reconnecting');
+    expect(checkAuth).toHaveBeenCalledTimes(2);
+    await Promise.resolve();
+    expect(closeMock).not.toHaveBeenCalled();
+    disconnect();
   });
 });

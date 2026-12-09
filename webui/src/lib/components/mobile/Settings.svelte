@@ -6,6 +6,8 @@
   import AppBar from './AppBar.svelte';
   import TabBar from './TabBar.svelte';
   import Icon from '$lib/icons/Icon.svelte';
+  import SignOutButton from '../SignOutButton.svelte';
+  import { authState } from '$lib/auth';
 
   type HostInfo = {
     hostname: string;
@@ -171,6 +173,15 @@
         <div class="mt-1 text-text-3" style="font-size: var(--ts-meta)">Loading…</div>
       {/if}
     </div>
+
+    {#if $authState === 'signed-in'}
+      <div
+        class="flex items-center justify-between gap-2 rounded-2xl border border-border bg-surface-1 p-4"
+      >
+        <div class="font-medium text-text" style="font-size: var(--ts-title)">Session</div>
+        <SignOutButton />
+      </div>
+    {/if}
   </div>
 </div>
 
