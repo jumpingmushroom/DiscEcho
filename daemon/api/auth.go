@@ -1,32 +1,66 @@
 package api
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"net/http"
 	"strings"
 )
 
-// Authenticate returns middleware that requires Authorization: Bearer
-// <Token> when Token is non-empty. An empty Token is the documented
-// LAN-only default (set DISCECHO_TOKEN to opt into bearer auth for
-// proxy/exposed deployments).
-func (h *Handlers) Authenticate(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if h.Token == "" {
-			next.ServeHTTP(w, r)
-			return
-		}
-		hdr := r.Header.Get("Authorization")
-		if !strings.HasPrefix(hdr, "Bearer ") {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
+// SessionCookieName is the cookie the webui holds after POST /api/auth.
+const SessionCookieName = "discecho_session"
+
+// SessionValue derives the cookie value from the token so the raw token never
+// sits in the browser, and rotating the token invalidates old cookies.
+func SessionValue(token string) string {
+	m := hmac.New(sha256.New, []byte(token))
+	m.Write([]byte("discecho-session"))
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+// authenticated checks Bearer first, then the session cookie. An empty Token
+// means auth is disabled (the LAN-only default).
+func (h *Handlers) authenticated(r *http.Request) (ok, viaCookie bool) {
+	if h.Token == "" {
+		return true, false
+	}
+	if hdr := r.Header.Get("Authorization"); strings.HasPrefix(hdr, "Bearer ") {
 		tok := strings.TrimSpace(strings.TrimPrefix(hdr, "Bearer "))
 		// Constant-time compare to avoid leaking token length / prefix
 		// match progress through response timing.
-		if subtle.ConstantTimeCompare([]byte(tok), []byte(h.Token)) != 1 {
+		if subtle.ConstantTimeCompare([]byte(tok), []byte(h.Token)) == 1 {
+			return true, false
+		}
+	}
+	if c, err := r.Cookie(SessionCookieName); err == nil {
+		if subtle.ConstantTimeCompare([]byte(c.Value), []byte(SessionValue(h.Token))) == 1 {
+			return true, true
+		}
+	}
+	return false, false
+}
+
+// Authenticate requires a valid Bearer token or session cookie when Token is
+// non-empty. Cookie-authed mutations also need X-DiscEcho: SameSite ignores
+// ports, so another app on the same host could otherwise ride the cookie.
+func (h *Handlers) Authenticate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ok, viaCookie := h.authenticated(r)
+		if !ok {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
+		}
+		if viaCookie {
+			switch r.Method {
+			case http.MethodGet, http.MethodHead, http.MethodOptions:
+			default:
+				if r.Header.Get("X-DiscEcho") == "" {
+					writeError(w, http.StatusForbidden, "missing X-DiscEcho header")
+					return
+				}
+			}
 		}
 		next.ServeHTTP(w, r)
 	})
