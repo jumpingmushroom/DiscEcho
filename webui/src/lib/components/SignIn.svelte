@@ -61,7 +61,7 @@
     <button
       type="submit"
       disabled={pending}
-      class="mt-4 w-full rounded-md bg-accent px-3 py-2 text-[13px] font-medium text-white focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 disabled:opacity-60"
+      class="mt-4 w-full rounded-md bg-accent px-3 py-2 text-[13px] font-semibold text-black focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 disabled:opacity-60"
     >
       {pending ? 'Signing in…' : 'Sign in'}
     </button>
