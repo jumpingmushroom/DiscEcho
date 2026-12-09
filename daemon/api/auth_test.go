@@ -229,6 +229,17 @@ func TestPostAuth_BadJSONIs400(t *testing.T) {
 	}
 }
 
+func TestPostAuth_OversizedBodyIs400NoCookie(t *testing.T) {
+	_, rt := authRouter(t, "secret")
+	w := doAuth(rt, http.MethodPost, `{"token":"`+strings.Repeat("a", 5<<10)+`"}`, nil)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("got %d", w.Code)
+	}
+	if len(w.Result().Cookies()) != 0 {
+		t.Error("unexpected cookie")
+	}
+}
+
 func TestPostAuth_NoTokenConfigured(t *testing.T) {
 	_, rt := authRouter(t, "")
 	w := doAuth(rt, http.MethodPost, `{"token":"x"}`, nil)
