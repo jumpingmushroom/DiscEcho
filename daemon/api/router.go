@@ -10,8 +10,8 @@ import (
 
 // NewRouter returns the top-level HTTP handler. h supplies endpoint
 // dependencies and the bearer token; static is the embedded SvelteKit
-// build (nil during tests). Public endpoints (/api/health, /api/version)
-// stay unauthenticated; everything else lives behind h.Authenticate.
+// build (nil during tests). Public endpoints (/api/health, /api/version,
+// /api/auth) stay unauthenticated; everything else lives behind h.Authenticate.
 func NewRouter(h *Handlers, static http.Handler) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -37,6 +37,9 @@ func NewRouter(h *Handlers, static http.Handler) http.Handler {
 		// Unauthenticated
 		api.With(withTimeout).Get("/health", HealthHandler)
 		api.With(withTimeout).Get("/version", VersionHandler)
+		api.With(withTimeout).Get("/auth", h.GetAuth)
+		api.With(withTimeout).Post("/auth", h.PostAuth)
+		api.With(withTimeout).Delete("/auth", h.DeleteAuth)
 
 		// Authenticated SSE — no timeout middleware (long-lived stream).
 		api.With(h.Authenticate).Get("/events", h.StreamEvents)

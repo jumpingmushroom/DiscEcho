@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"strings"
 )
@@ -64,4 +65,51 @@ func (h *Handlers) Authenticate(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// sessionCookie builds the session cookie; maxAge < 0 clears it. Secure only
+// when the request arrived over TLS so plain-HTTP LAN installs still work.
+func sessionCookie(r *http.Request, value string, maxAge int) *http.Cookie {
+	return &http.Cookie{
+		Name:     SessionCookieName,
+		Value:    value,
+		Path:     "/api",
+		MaxAge:   maxAge,
+		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
+		Secure:   r.TLS != nil,
+	}
+}
+
+// GetAuth reports whether auth is required and whether the caller passes it.
+func (h *Handlers) GetAuth(w http.ResponseWriter, r *http.Request) {
+	ok, _ := h.authenticated(r)
+	writeJSON(w, http.StatusOK, map[string]bool{"required": h.Token != "", "authenticated": ok})
+}
+
+// PostAuth exchanges the token for the session cookie. The body is never logged.
+func (h *Handlers) PostAuth(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if h.Token == "" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if body.Token == "" || subtle.ConstantTimeCompare([]byte(body.Token), []byte(h.Token)) != 1 {
+		writeError(w, http.StatusUnauthorized, "invalid token")
+		return
+	}
+	http.SetCookie(w, sessionCookie(r, SessionValue(h.Token), 90*24*60*60))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// DeleteAuth clears the session cookie.
+func (h *Handlers) DeleteAuth(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, sessionCookie(r, "", -1))
+	w.WriteHeader(http.StatusNoContent)
 }
