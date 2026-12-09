@@ -16,6 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The mobile profile editor now has Name and Enabled fields. Without them,
   creating a profile on a phone always failed (silently), and existing
   profiles could not be renamed or enabled/disabled.
+- History rows show the disc title on phones. The status pill moved under the
+  title, and long titles wrap to two lines instead of being cut to a few
+  characters.
 
 ## [0.34.0] - 2026-10-19
 

@@ -124,10 +124,18 @@ describe('DiscHistoryRow', () => {
     const { getByTestId } = render(DiscHistoryRow, { props: { row: baseRow('done') } });
     // Body must be allowed to shrink within the outer flex row.
     expect(getByTestId('disc-history-body')).toHaveClass('min-w-0');
-    // Title must be the flexible, truncating element.
+    // Title is the flexible element and wraps to two lines before clamping.
     const title = getByTestId('disc-history-title');
     expect(title).toHaveClass('min-w-0');
     expect(title).toHaveClass('flex-1');
-    expect(title).toHaveClass('truncate');
+    expect(title).toHaveClass('line-clamp-2');
+  });
+
+  it('keeps the lifecycle pill off the title line so phones can show the title', () => {
+    const { getByTestId } = render(DiscHistoryRow, {
+      props: { row: baseRow('awaiting_encode') },
+    });
+    const titleLine = getByTestId('disc-history-title').parentElement!;
+    expect(titleLine.contains(getByTestId('lifecycle-pill'))).toBe(false);
   });
 });
