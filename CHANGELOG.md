@@ -21,6 +21,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On desktop, discs waiting for a decision now show at the top of the
   dashboard, so the 8-second auto-rip countdown is visible; the countdown is
   highlighted and has a Cancel button.
+- Discs whose last rip failed, was cancelled or was interrupted no longer
+  fill the dashboard with full "Awaiting decision" cards that showed
+  "0 matches" and could not be skipped. They now appear as compact
+  "Recent failures" rows with the disc title, the failure reason, View job
+  and Retry, and drop off the dashboard after 24 hours (History keeps them).
 
 ## [0.35.0] - 2026-12-10
 

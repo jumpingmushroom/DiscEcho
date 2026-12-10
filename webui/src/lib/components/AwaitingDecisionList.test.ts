@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
-import { describe, it, expect, beforeEach } from 'vitest';
-import { render } from '@testing-library/svelte';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, fireEvent } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import AwaitingDecisionList from './AwaitingDecisionList.svelte';
 import { discs, jobs, profiles } from '$lib/store';
@@ -53,9 +53,17 @@ function job(discID: string, state: Job['state']): Job {
 
 describe('AwaitingDecisionList', () => {
   beforeEach(() => {
+    // Freeze the clock near the fixtures so the 24 h recent-failure window
+    // is deterministic. Only Date is faked; svelte ticks stay real.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-05-12T12:00:00Z'));
     profiles.set([baseProfile]);
     discs.set({});
     jobs.set([]);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it('renders nothing when no discs need decision', async () => {
@@ -85,19 +93,21 @@ describe('AwaitingDecisionList', () => {
       { ...job('1', 'failed'), id: 'job-a' },
       { ...job('1', 'failed'), id: 'job-b' },
     ]);
-    const { container, getAllByText } = render(AwaitingDecisionList);
+    const { container, queryAllByText } = render(AwaitingDecisionList);
     await tick();
     expect(container.querySelector('[data-testid="awaiting-decision-list"]')).not.toBeNull();
-    expect(getAllByText(/Awaiting decision/i).length).toBe(1);
+    expect(container.querySelectorAll('[data-testid="recent-failure"]').length).toBe(1);
+    expect(queryAllByText(/Awaiting decision/i).length).toBe(0);
   });
 
   it('surfaces a disc whose only prior job was interrupted', async () => {
     discs.set({ '1': disc('1') });
     jobs.set([job('1', 'interrupted')]);
-    const { container, getAllByText } = render(AwaitingDecisionList);
+    const { container, queryAllByText } = render(AwaitingDecisionList);
     await tick();
     expect(container.querySelector('[data-testid="awaiting-decision-list"]')).not.toBeNull();
-    expect(getAllByText(/Awaiting decision/i).length).toBe(1);
+    expect(container.querySelectorAll('[data-testid="recent-failure"]').length).toBe(1);
+    expect(queryAllByText(/Awaiting decision/i).length).toBe(0);
   });
 
   it('hides a disc whose job is running', async () => {
@@ -119,10 +129,11 @@ describe('AwaitingDecisionList', () => {
   it('surfaces a disc whose only prior job was cancelled (retry intent)', async () => {
     discs.set({ '1': disc('1') });
     jobs.set([job('1', 'cancelled')]);
-    const { container, getAllByText } = render(AwaitingDecisionList);
+    const { container, queryAllByText } = render(AwaitingDecisionList);
     await tick();
     expect(container.querySelector('[data-testid="awaiting-decision-list"]')).not.toBeNull();
-    expect(getAllByText(/Awaiting decision/i).length).toBe(1);
+    expect(container.querySelectorAll('[data-testid="recent-failure"]').length).toBe(1);
+    expect(queryAllByText(/Awaiting decision/i).length).toBe(0);
   });
 
   it('hides active/done discs and surfaces only failed/cancelled/interrupted/no-job', async () => {
@@ -141,11 +152,12 @@ describe('AwaitingDecisionList', () => {
       job('4', 'failed'),
       job('5', 'cancelled'),
     ]);
-    const { getAllByText, queryByText } = render(AwaitingDecisionList);
+    const { container, getAllByText, queryByText } = render(AwaitingDecisionList);
     await tick();
     // Disc 3 (done) should never be shown; discs 1 and 2 (active) should be hidden.
-    // Only discs 4, 5, 6 are visible — capped at 3 so all three appear.
-    expect(getAllByText(/Awaiting decision/i).length).toBe(3);
+    // Disc 6 (no job) gets a full card; discs 4 and 5 get compact failure rows.
+    expect(getAllByText(/Awaiting decision/i).length).toBe(1);
+    expect(container.querySelectorAll('[data-testid="recent-failure"]').length).toBe(2);
     expect(queryByText('Disc 3')).toBeNull();
     expect(queryByText('Disc 1')).toBeNull();
     expect(queryByText('Disc 2')).toBeNull();
@@ -168,9 +180,9 @@ describe('AwaitingDecisionList', () => {
         candidates: [{ source: 'TMDB', title: 'Sure Thing', confidence: 95, media_type: 'movie' }],
       }),
     });
-    const { getAllByText, queryByText } = render(AwaitingDecisionList);
+    const { container, queryByText } = render(AwaitingDecisionList);
     await tick();
-    expect(getAllByText(/Awaiting decision/i).length).toBe(1);
+    expect(container.querySelectorAll('[data-testid="recent-failure"]').length).toBe(1);
     expect(queryByText(/Auto-rip in/)).toBeNull();
   });
 
@@ -204,5 +216,46 @@ describe('AwaitingDecisionList', () => {
     const { getAllByText } = render(AwaitingDecisionList);
     await tick();
     expect(getAllByText(/Awaiting decision/i).length).toBe(1);
+  });
+
+  it('shows a failed disc as a compact row with its title and error', async () => {
+    discs.set({ '1': disc('1', { title: 'The Lighthouse Keeper' }) });
+    jobs.set([{ ...job('1', 'failed'), error_message: 'MSG:5010 Failed to open disc' }]);
+    const { getByTestId, getByText, getByRole } = render(AwaitingDecisionList);
+    await tick();
+    const row = getByTestId('recent-failure');
+    expect(row.textContent).toContain('The Lighthouse Keeper');
+    expect(getByText(/Rip failed: MSG:5010 Failed to open disc/)).toBeInTheDocument();
+    expect(getByRole('link', { name: 'View job' })).toHaveAttribute('href', '/jobs/job-1');
+  });
+
+  it('Retry… expands the full card for a failed disc, without a countdown', async () => {
+    discs.set({
+      '1': disc('1', {
+        candidates: [{ source: 'TMDB', title: 'Sure Thing', confidence: 95, media_type: 'movie' }],
+      }),
+    });
+    jobs.set([job('1', 'failed')]);
+    const { getByRole, getAllByText, queryByText } = render(AwaitingDecisionList);
+    await tick();
+    await fireEvent.click(getByRole('button', { name: 'Retry…' }));
+    expect(getAllByText(/Awaiting decision/i).length).toBe(1);
+    expect(queryByText(/Auto-rip in/)).toBeNull();
+  });
+
+  it('drops failures older than 24 hours from the dashboard', async () => {
+    discs.set({ '1': disc('1') });
+    jobs.set([{ ...job('1', 'failed'), finished_at: '2026-05-11T11:59:00Z' }]);
+    const { container } = render(AwaitingDecisionList);
+    await tick();
+    expect(container.querySelector('[data-testid="awaiting-decision-list"]')).toBeNull();
+  });
+
+  it('does not cap recent failures at 3', async () => {
+    discs.set({ '1': disc('1'), '2': disc('2'), '3': disc('3'), '4': disc('4') });
+    jobs.set(['1', '2', '3', '4'].map((id) => job(id, 'failed')));
+    const { container } = render(AwaitingDecisionList);
+    await tick();
+    expect(container.querySelectorAll('[data-testid="recent-failure"]').length).toBe(4);
   });
 });
