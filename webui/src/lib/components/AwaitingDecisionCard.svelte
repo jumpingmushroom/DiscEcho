@@ -101,6 +101,11 @@
     clearInterval(timer);
   }
 
+  function cancelAutoRip(): void {
+    cancelled = true;
+    clearInterval(timer);
+  }
+
   function select(idx: number): void {
     if (starting) return;
     if (idx < 0 || idx >= candidates.length) return;
@@ -409,8 +414,18 @@
       </div>
       {#if !searching}
         {#if autoConfirmAllowed && !cancelled}
-          <div class="mt-1 font-mono text-[11px] text-text-3">
-            {`Auto-rip in ${countdownSec}s`}
+          <div class="mt-1 flex items-center gap-2 text-[12px]">
+            <span class="font-mono font-semibold text-accent">
+              {`Auto-rip in ${countdownSec}s`}
+            </span>
+            <button
+              type="button"
+              aria-label="Cancel auto-rip"
+              class="rounded border border-border px-2 py-0.5 text-text-2 hover:border-border-strong hover:text-text"
+              on:click={cancelAutoRip}
+            >
+              Cancel
+            </button>
           </div>
         {:else if autoConfirmAllowed && cancelled && candidates.length > 0}
           <div class="mt-1 text-[11px] text-text-3">Pick a title to rip</div>

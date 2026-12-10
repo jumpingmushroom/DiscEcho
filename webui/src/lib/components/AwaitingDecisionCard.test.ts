@@ -197,6 +197,18 @@ describe('AwaitingDecisionCard', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('Cancel stops the auto-rip countdown', async () => {
+    const { getByRole, getByText, queryByText } = render(AwaitingDecisionCard, {
+      disc: highConfDisc,
+    });
+    await tick();
+    await fireEvent.click(getByRole('button', { name: 'Cancel auto-rip' }));
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(fetchSpy).not.toHaveBeenCalledWith('/api/discs/disc-1/start', expect.anything());
+    expect(queryByText(/Auto-rip in/)).toBeNull();
+    expect(getByText('Pick a title to rip')).toBeInTheDocument();
+  });
+
   it('row click cancels the auto-rip countdown', async () => {
     const { getByTestId, queryByText } = render(AwaitingDecisionCard, { disc: highConfDisc });
     await tick();

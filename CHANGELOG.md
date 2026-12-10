@@ -18,6 +18,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   dashboard (it was green), mobile Settings shows the real library folder
   instead of "Library: –", and the offline service worker registers on
   every page (it failed when the app was opened on a nested route).
+- On desktop, discs waiting for a decision now show at the top of the
+  dashboard, so the 8-second auto-rip countdown is visible; the countdown is
+  highlighted and has a Cancel button.
 
 ## [0.35.0] - 2026-12-10
 

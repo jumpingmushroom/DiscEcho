@@ -56,6 +56,12 @@
   <!-- Top widgets row (active jobs / today ripped / library / failures) -->
   <StatsRow stats={$stats} />
 
+  <!-- Awaiting decision first: a new disc's auto-rip countdown must be
+       in view, not below the drive cards. -->
+  <div class="mb-6">
+    <AwaitingDecisionList />
+  </div>
+
   <!-- Hero band — idle drives render as DriveHeroCard; busy drives
        swap to RipCard. A busy drive whose active job is selected in
        the sidebar collapses entirely from the hero band to avoid the
@@ -86,11 +92,6 @@
         No drives detected.
       </div>
     {/each}
-  </div>
-
-  <!-- Awaiting decision -->
-  <div class="mb-6">
-    <AwaitingDecisionList />
   </div>
 
   <!-- Queue + detail. Two-column layout only when a job is selected;
