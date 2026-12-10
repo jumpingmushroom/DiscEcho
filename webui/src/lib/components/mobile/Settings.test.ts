@@ -17,6 +17,7 @@ vi.mock('$lib/auth', async () => {
 
 import { authState } from '$lib/auth';
 import { toasts } from '$lib/toasts';
+import { settings } from '$lib/store';
 import Settings from './Settings.svelte';
 
 describe('Settings sign out', () => {
@@ -55,5 +56,37 @@ describe('Settings sign out', () => {
     await waitFor(() =>
       expect(get(toasts)).toContainEqual(expect.objectContaining({ kind: 'error' })),
     );
+  });
+});
+
+describe('Settings library summary', () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise(() => {})),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    settings.set({});
+  });
+
+  it('shows the common parent of the per-media library roots', () => {
+    settings.set({
+      'library.movies': '/library/movies',
+      'library.tv': '/library/tv',
+      'library.music': '/library/music',
+      'library.games': '/library/games',
+      'library.data': '/library/data',
+    });
+    const { getByText } = render(Settings);
+    expect(getByText('Library: /library')).toBeInTheDocument();
+  });
+
+  it('shows a dash when no library roots are set', () => {
+    settings.set({});
+    const { getByText } = render(Settings);
+    expect(getByText('Library: —')).toBeInTheDocument();
   });
 });

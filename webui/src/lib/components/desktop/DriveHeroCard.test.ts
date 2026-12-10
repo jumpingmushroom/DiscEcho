@@ -49,6 +49,13 @@ describe('DriveHeroCard', () => {
     discs.set({});
   });
 
+  it('shows the error state in the error colour, not the accent', () => {
+    const { getByText } = render(DriveHeroCard, {
+      drive: { ...idleDrive, state: 'error', last_error: 'cd-info: exit status 1' },
+    });
+    expect(getByText('error').getAttribute('style')).toContain('var(--error)');
+  });
+
   it('renders model and bus', () => {
     const { getByText } = render(DriveHeroCard, { drive: idleDrive });
     expect(getByText('Pioneer BDR-XS07B')).toBeInTheDocument();

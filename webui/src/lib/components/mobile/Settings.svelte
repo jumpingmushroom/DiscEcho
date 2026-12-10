@@ -26,7 +26,22 @@
     }
   });
 
-  const libraryPath = derived(settings, ($s) => ($s['library.path'] ?? '—') as string);
+  // Common parent of the per-media roots (library.path is a legacy key
+  // fresh installs never set).
+  const libraryPath = derived(settings, ($s) => {
+    const roots = ['movies', 'tv', 'music', 'games', 'data']
+      .map((m) => $s[`library.${m}`])
+      .filter((p): p is string => !!p)
+      .map((p) => p.split('/'));
+    if (roots.length === 0) return '—';
+    let n = roots[0].length;
+    for (const r of roots) {
+      let i = 0;
+      while (i < n && r[i] === roots[0][i]) i++;
+      n = i;
+    }
+    return roots[0].slice(0, n).join('/') || '/';
+  });
   const retainForever = derived(settings, ($s) => $s['retention.forever'] === 'true');
   // Concise per-bucket summary, e.g. "Success: keep · Failed: 14d / 50".
   const retentionSummaryLine = derived(settings, ($s) => {

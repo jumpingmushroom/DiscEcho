@@ -9,6 +9,10 @@ export default defineConfig({
       registerType: 'prompt',
       strategies: 'generateSW',
       injectRegister: false,
+      // Absolute, or the SW registers relative to the current route
+      // (/jobs/sw.js), which the SPA fallback answers with index.html.
+      scope: '/',
+      base: '/',
       manifest: {
         name: 'DiscEcho',
         short_name: 'DiscEcho',

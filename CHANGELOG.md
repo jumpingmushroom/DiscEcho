@@ -14,6 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   a multi-hour rip) and shows a toast once queued. Armed confirm buttons,
   including Clear history, reset after 4 seconds, on Escape, or when focus
   moves away.
+- A drive in the error state now shows a red ERROR badge on the desktop
+  dashboard (it was green), mobile Settings shows the real library folder
+  instead of "Library: –", and the offline service worker registers on
+  every page (it failed when the app was opened on a nested route).
 
 ## [0.35.0] - 2026-12-10
 

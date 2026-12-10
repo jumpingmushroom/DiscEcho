@@ -21,7 +21,12 @@
 
   const dispatch = createEventDispatcher<{ select: string | null }>();
 
-  $: stateColour = drive.state === 'idle' ? 'var(--text-3)' : 'var(--accent)';
+  $: stateColour =
+    drive.state === 'idle'
+      ? 'var(--text-3)'
+      : drive.state === 'error'
+        ? 'var(--error)'
+        : 'var(--accent)';
 
   $: hasActiveJob = !!job && (drive.state === 'ripping' || drive.state === 'identifying');
   $: canStop = hasActiveJob && !!job;
