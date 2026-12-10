@@ -13,6 +13,7 @@ describe('ClearHistoryButton', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   it('renders nothing when total is 0', () => {
@@ -62,5 +63,32 @@ describe('ClearHistoryButton', () => {
 
     expect(await findByText(/500/)).toBeInTheDocument();
     expect(btn).toHaveTextContent('Clear history'); // disarmed
+  });
+
+  it('disarms by itself after 4 seconds', async () => {
+    vi.useFakeTimers();
+    const { getByRole } = render(ClearHistoryButton, { total: 3 });
+    const btn = getByRole('button');
+    await fireEvent.click(btn);
+    expect(btn).toHaveTextContent('Confirm');
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(btn).toHaveTextContent('Clear history');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('disarms on Escape', async () => {
+    const { getByRole } = render(ClearHistoryButton, { total: 3 });
+    const btn = getByRole('button');
+    await fireEvent.click(btn);
+    await fireEvent.keyDown(btn, { key: 'Escape' });
+    expect(btn).toHaveTextContent('Clear history');
+  });
+
+  it('disarms when focus leaves the button', async () => {
+    const { getByRole } = render(ClearHistoryButton, { total: 3 });
+    const btn = getByRole('button');
+    await fireEvent.click(btn);
+    await fireEvent.blur(btn);
+    expect(btn).toHaveTextContent('Clear history');
   });
 });

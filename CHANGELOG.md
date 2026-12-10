@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Secondary grey text is lighter so it meets WCAG AA contrast on every
   surface, and the profile editor and Settings form controls now have
   accessible names for screen readers.
+- Re-rip in History now asks for confirmation (a stray tap no longer queues
+  a multi-hour rip) and shows a toast once queued. Armed confirm buttons,
+  including Clear history, reset after 4 seconds, on Escape, or when focus
+  moves away.
 
 ## [0.35.0] - 2026-12-10
 

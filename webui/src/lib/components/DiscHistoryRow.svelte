@@ -9,6 +9,7 @@
   import { jobs, startDisc, cancelJob, fetchJob } from '$lib/store';
   import { lastDoneJobForDisc } from './lastDoneJobForDisc';
   import { pushToast } from '$lib/toasts';
+  import { autoDisarm } from '$lib/autoDisarm';
 
   export let row: DiscHistoryRow;
 
@@ -23,7 +24,17 @@
   $: state = row.disc.lifecycle_state ?? 'awaiting_decision';
   $: inFlight = state === 'ripping' || state === 'encoding';
   $: failedLike = state === 'failed' || state === 'interrupted' || state === 'cancelled';
-  $: actionLabel = failedLike ? 'Retry' : inFlight ? 'Stop' : 'Re-rip';
+  // Re-rip of a done disc is two-step (a stray tap queues a multi-hour rip);
+  // Retry of a failure is the obvious intent, so it stays one click.
+  let confirmingRerip = false;
+  $: needsConfirm = !failedLike && !inFlight;
+  $: actionLabel = failedLike
+    ? 'Retry'
+    : inFlight
+      ? 'Stop'
+      : confirmingRerip
+        ? 'Confirm re-rip?'
+        : 'Re-rip';
   $: navigateTo = row.latest_transcode_job_id || row.latest_rip_job_id;
 
   // Join only non-empty fragments so an absent year doesn't produce a
@@ -42,6 +53,12 @@
   async function onAction(e: MouseEvent): Promise<void> {
     e.stopPropagation();
     if (busy) return;
+    if (needsConfirm && !confirmingRerip) {
+      confirmingRerip = true;
+      return;
+    }
+    const isRerip = needsConfirm; // row state can change during the awaits below
+    confirmingRerip = false;
     busy = true;
     try {
       if (inFlight) {
@@ -76,6 +93,7 @@
         return;
       }
       await startDisc(row.disc.id, profileID, 0);
+      if (isRerip) pushToast('success', 'Re-rip queued');
     } catch (err) {
       pushToast('error', (err as Error).message);
     } finally {
@@ -127,6 +145,7 @@
         type="button"
         class="min-h-[36px] rounded-xl border border-border bg-surface-2 px-3 text-[13px] font-medium text-accent disabled:opacity-50"
         on:click={onAction}
+        use:autoDisarm={{ armed: confirmingRerip, disarm: () => (confirmingRerip = false) }}
         disabled={busy}
       >
         {actionLabel}

@@ -5,6 +5,7 @@ import DiscHistoryRow from './DiscHistoryRow.svelte';
 import type { DiscHistoryRow as RowT, DiscLifecycleState, Job } from '$lib/wire';
 import * as store from '$lib/store';
 import { jobs } from '$lib/store';
+import * as toastsMod from '$lib/toasts';
 
 afterEach(() => {
   cleanup();
@@ -78,11 +79,49 @@ describe('DiscHistoryRow', () => {
     expect(onNav.mock.calls[0][0].detail).toBe('r1');
   });
 
-  it('Re-rip calls startDisc with the disc id and last-done profile', async () => {
+  it('first Re-rip click asks to confirm and does not start a rip', async () => {
     jobs.set([doneRipJob]);
     const startSpy = vi.spyOn(store, 'startDisc').mockResolvedValue({} as never);
     const { getByTestId } = render(DiscHistoryRow, { props: { row: baseRow('done') } });
     await fireEvent.click(getByTestId('disc-history-action'));
+    expect(getByTestId('disc-history-action').textContent?.trim()).toBe('Confirm re-rip?');
+    expect(startSpy).not.toHaveBeenCalled();
+  });
+
+  it('a confirmed Re-rip shows a queued toast', async () => {
+    jobs.set([doneRipJob]);
+    vi.spyOn(store, 'startDisc').mockResolvedValue({} as never);
+    const toastSpy = vi.spyOn(toastsMod, 'pushToast');
+    const { getByTestId } = render(DiscHistoryRow, { props: { row: baseRow('done') } });
+    await fireEvent.click(getByTestId('disc-history-action'));
+    await fireEvent.click(getByTestId('disc-history-action'));
+    await vi.waitFor(() => expect(toastSpy).toHaveBeenCalledWith('success', 'Re-rip queued'));
+    expect(getByTestId('disc-history-action').textContent?.trim()).toBe('Re-rip');
+  });
+
+  it('an armed Re-rip disarms on Escape', async () => {
+    const startSpy = vi.spyOn(store, 'startDisc').mockResolvedValue({} as never);
+    const { getByTestId } = render(DiscHistoryRow, { props: { row: baseRow('done') } });
+    await fireEvent.click(getByTestId('disc-history-action'));
+    await fireEvent.keyDown(getByTestId('disc-history-action'), { key: 'Escape' });
+    expect(getByTestId('disc-history-action').textContent?.trim()).toBe('Re-rip');
+    expect(startSpy).not.toHaveBeenCalled();
+  });
+
+  it('Retry on a failed row starts right away', async () => {
+    jobs.set([{ ...doneRipJob, state: 'failed' }]);
+    const startSpy = vi.spyOn(store, 'startDisc').mockResolvedValue({} as never);
+    const { getByTestId } = render(DiscHistoryRow, { props: { row: baseRow('failed') } });
+    await fireEvent.click(getByTestId('disc-history-action'));
+    await vi.waitFor(() => expect(startSpy).toHaveBeenCalledWith('d1', 'p1', 0));
+  });
+
+  it('Re-rip calls startDisc with the disc id and last-done profile', async () => {
+    jobs.set([doneRipJob]);
+    const startSpy = vi.spyOn(store, 'startDisc').mockResolvedValue({} as never);
+    const { getByTestId } = render(DiscHistoryRow, { props: { row: baseRow('done') } });
+    await fireEvent.click(getByTestId('disc-history-action')); // arm
+    await fireEvent.click(getByTestId('disc-history-action')); // confirm
     expect(startSpy).toHaveBeenCalledWith('d1', 'p1', 0);
   });
 
@@ -92,7 +131,8 @@ describe('DiscHistoryRow', () => {
       .mockResolvedValue({ job: { ...doneRipJob, profile_id: 'p-old' } } as never);
     const startSpy = vi.spyOn(store, 'startDisc').mockResolvedValue({} as never);
     const { getByTestId } = render(DiscHistoryRow, { props: { row: baseRow('done') } });
-    await fireEvent.click(getByTestId('disc-history-action'));
+    await fireEvent.click(getByTestId('disc-history-action')); // arm
+    await fireEvent.click(getByTestId('disc-history-action')); // confirm
     await vi.waitFor(() => expect(startSpy).toHaveBeenCalledWith('d1', 'p-old', 0));
     expect(fetchSpy).toHaveBeenCalledWith('r1');
   });

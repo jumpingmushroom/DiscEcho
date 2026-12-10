@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createEventDispatcher } from 'svelte';
   import { clearHistory } from '$lib/store';
+  import { autoDisarm } from '$lib/autoDisarm';
 
   // total gates visibility (the button is pointless with nothing to
   // clear) and is shown in the confirm label.
@@ -42,6 +43,7 @@
       style="border-color: {confirming ? 'var(--error)' : 'var(--border)'};
              color: {confirming ? 'var(--error)' : 'var(--text-2)'}"
       on:click={onClick}
+      use:autoDisarm={{ armed: confirming && !clearing, disarm: () => (confirming = false) }}
       disabled={clearing}
     >
       {confirming ? `Confirm — clear ${total} rip${total === 1 ? '' : 's'}?` : 'Clear history'}
