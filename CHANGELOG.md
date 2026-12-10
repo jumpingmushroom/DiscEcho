@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- Secondary grey text is lighter so it meets WCAG AA contrast on every
+  surface, and the profile editor and Settings form controls now have
+  accessible names for screen readers.
+
 ## [0.35.0] - 2026-12-10
 
 ### Added

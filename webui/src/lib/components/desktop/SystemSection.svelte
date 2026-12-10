@@ -440,6 +440,7 @@
                 bind:value={offsetDraft[d.id]}
                 min={-3000}
                 max={3000}
+                aria-label="Read offset (samples)"
                 step="1"
                 class="w-24 rounded border border-border bg-surface-2 px-2 py-1 font-mono text-text"
                 data-testid="drive-offset-input"
@@ -541,6 +542,7 @@
           type="number"
           min="1"
           max="8"
+          aria-label="Concurrent encodes"
           step="1"
           bind:value={concurrentEncodes}
           on:input={onEncodingChange}
@@ -558,6 +560,7 @@
           type="number"
           min="1"
           max="10000"
+          aria-label="Spool cap (GiB)"
           step="1"
           bind:value={spoolCapGiB}
           on:input={onEncodingChange}

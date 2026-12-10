@@ -544,6 +544,7 @@
           <FormRow label="Disc type" error={fieldErrors.disc_type}>
             <select
               name="disc_type"
+              aria-label="Disc type"
               bind:value={working.disc_type}
               on:change={onDiscTypeChange}
               class={inputClass}
@@ -560,6 +561,7 @@
         <FormRow label="Reader" error={fieldErrors.engine}>
           <select
             name="engine"
+            aria-label="Reader"
             bind:value={working.engine}
             on:change={onEngineChange}
             disabled={!creating}
@@ -576,6 +578,7 @@
         <FormRow label="Container" error={fieldErrors.container ?? fieldErrors.format}>
           <select
             name="container"
+            aria-label="Container"
             bind:value={working.container}
             on:change={onContainerChange}
             class={inputClass}
@@ -589,6 +592,7 @@
           <FormRow label="Video codec" error={fieldErrors.video_codec}>
             <select
               name="video_codec"
+              aria-label="Video codec"
               bind:value={working.video_codec}
               on:change={onVideoCodecChange}
               class={inputClass}
@@ -603,6 +607,7 @@
           <FormRow label="Quality" error={fieldErrors.quality_preset ?? fieldErrors.preset}>
             <select
               name="quality_preset"
+              aria-label="Quality"
               value={selectedTier}
               on:change={onTierChange}
               class={inputClass}
@@ -617,6 +622,7 @@
               <input
                 type="number"
                 value={Number(working.options.quality_rf ?? 20)}
+                aria-label="RF (quality)"
                 on:input={(e) => onOptionIntInput('quality_rf', e)}
                 class={inputClass}
               />
@@ -625,6 +631,7 @@
               <input
                 type="text"
                 value={String(working.options.encoder_preset ?? 'slow')}
+                aria-label="Encoder preset"
                 on:input={(e) => onOptionStringInput('encoder_preset', e)}
                 class={inputClass}
               />
@@ -633,7 +640,12 @@
         {/if}
         {#if validVideoCodecs.length > 0}
           <FormRow label="HDR pipeline" error={fieldErrors.hdr_pipeline}>
-            <select name="hdr_pipeline" bind:value={working.hdr_pipeline} class={inputClass}>
+            <select
+              name="hdr_pipeline"
+              aria-label="HDR pipeline"
+              bind:value={working.hdr_pipeline}
+              class={inputClass}
+            >
               {#each HDR_PIPELINES as h}
                 <option value={h}>{HDR_PIPELINE_LABELS[h] ?? h}</option>
               {/each}
@@ -677,11 +689,13 @@
                     ? Boolean(opt.defaultBool)
                     : Boolean(working.options[k])}
                   on:change={(e) => onOptionBoolChange(k, e)}
+                  aria-label={k}
                 />
               {:else if opt?.type === 'int'}
                 <input
                   type="number"
                   value={Number(working.options[k] ?? 0)}
+                  aria-label={k}
                   on:input={(e) => onOptionIntInput(k, e)}
                   class={inputClass}
                 />
@@ -689,6 +703,7 @@
                 <input
                   type="text"
                   value={String(working.options[k] ?? '')}
+                  aria-label={k}
                   on:input={(e) => onOptionStringInput(k, e)}
                   class={inputClass}
                 />

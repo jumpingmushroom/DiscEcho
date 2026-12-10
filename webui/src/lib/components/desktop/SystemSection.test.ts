@@ -168,6 +168,17 @@ describe('SystemSection', () => {
     intervalSpy.mockRestore();
   });
 
+  it('gives the encoding and read-offset inputs accessible names', async () => {
+    const { container, getByLabelText } = render(SystemSection);
+    await waitFor(() => expect(container.textContent).toContain('ASUS BW-16D1HT'));
+    expect(getByLabelText('Concurrent encodes')).toBeInTheDocument();
+    expect(getByLabelText('Spool cap (GiB)')).toBeInTheDocument();
+    await fireEvent.click(
+      container.querySelector('[data-testid="drive-offset-edit"]') as HTMLButtonElement,
+    );
+    expect(getByLabelText('Read offset (samples)')).toBeInTheDocument();
+  });
+
   it('renders four subsections after data loads', async () => {
     const { container } = render(SystemSection);
     await waitFor(() => expect(container.textContent).toContain('discecho-host'));

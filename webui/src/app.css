@@ -13,7 +13,7 @@
     --border-strong: #2e2e34;
     --text: #f4f4f5;
     --text-2: #a1a1aa;
-    --text-3: #6b6b73;
+    --text-3: #8a8a93; /* 4.5:1 on every surface, incl. --surface-3 */
     --accent: #00d68f;
     --accent-soft: rgba(0, 214, 143, 0.12);
     --accent-glow: rgba(0, 214, 143, 0.35);

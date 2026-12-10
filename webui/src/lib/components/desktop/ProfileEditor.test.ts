@@ -194,6 +194,25 @@ describe('ProfileEditor', () => {
     expect(body.enabled).toBe(false);
   });
 
+  it('gives every typed control an accessible name (video profile, create mode)', () => {
+    const { getByLabelText } = render(ProfileEditor, { profile: bd, creating: true });
+    for (const name of [
+      'Disc type',
+      'Reader',
+      'Container',
+      'Video codec',
+      'Quality',
+      'HDR pipeline',
+    ]) {
+      expect(getByLabelText(name)).toBeInTheDocument();
+    }
+  });
+
+  it('labels engine-option controls with their option key', () => {
+    const { getByLabelText } = render(ProfileEditor, { profile: seed, creating: false });
+    expect(getByLabelText('embed_cover_art')).toHaveAttribute('type', 'checkbox');
+  });
+
   it('Save with 422 surfaces field errors against typed container field', async () => {
     fetchSpy.mockResolvedValueOnce({
       ok: false,
