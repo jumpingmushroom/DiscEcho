@@ -27,6 +27,7 @@ import {
   manualIdentify,
   ensureLogBackfill,
   connect,
+  bootstrapped,
 } from './store';
 import { connectSSE, type SSEOptions } from './sse';
 import { checkAuth } from './auth';
@@ -977,5 +978,35 @@ describe('connect auth check', () => {
     await Promise.resolve();
     expect(closeMock).not.toHaveBeenCalled();
     disconnect();
+  });
+});
+
+describe('bootstrapped', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('flips true once the first state snapshot arrives over SSE', () => {
+    bootstrapped.set(false);
+    handleSSEEvent('state.snapshot', {
+      drives: [],
+      jobs: [],
+      discs: [],
+      profiles: [],
+      settings: {},
+    });
+    expect(get(bootstrapped)).toBe(true);
+  });
+
+  it('flips true after bootstrap() loads /api/state', async () => {
+    bootstrapped.set(false);
+    const f = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ drives: [], jobs: [], discs: [], profiles: [], settings: {} }),
+    });
+    vi.stubGlobal('fetch', f);
+    await bootstrap();
+    expect(get(bootstrapped)).toBe(true);
   });
 });

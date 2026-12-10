@@ -1,12 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
-  import { liveStatus } from '$lib/store';
   import { fetchDiscHistory } from '$lib/api';
   import type { DiscHistoryResponse } from '$lib/wire';
   import AppBar from '$lib/components/mobile/AppBar.svelte';
   import TabBar from '$lib/components/mobile/TabBar.svelte';
-  import LiveDot from '$lib/components/LiveDot.svelte';
+  import ConnectionStatus from '$lib/components/ConnectionStatus.svelte';
   import { isDesktop } from '$lib/viewport';
   import DiscHistoryRow from '$lib/components/DiscHistoryRow.svelte';
   import ClearHistoryButton from '$lib/components/ClearHistoryButton.svelte';
@@ -65,7 +64,7 @@
     <div slot="right" class="flex items-center gap-2">
       <ClearHistoryButton {total} on:cleared={onCleared} />
       <span class="lg:hidden">
-        <LiveDot label={$liveStatus === 'live' ? 'LIVE' : 'WAIT'} />
+        <ConnectionStatus />
       </span>
     </div>
   </AppBar>

@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, fireEvent } from '@testing-library/svelte';
 import QueueTable from './QueueTable.svelte';
-import { discs } from '$lib/store';
+import { discs, bootstrapped } from '$lib/store';
 import type { Job, Disc } from '$lib/wire';
 
 const dvdDisc: Disc = {
@@ -51,8 +51,16 @@ describe('QueueTable', () => {
   });
 
   it('renders empty state when no jobs', () => {
+    bootstrapped.set(true);
     const { getByText } = render(QueueTable, { jobs: [], selectedJobID: null });
     expect(getByText('No active jobs')).toBeInTheDocument();
+  });
+
+  it('says Loading instead of an empty state before the first snapshot', () => {
+    bootstrapped.set(false);
+    const { getByText, queryByText } = render(QueueTable, { jobs: [], selectedJobID: null });
+    expect(getByText('Loading…')).toBeInTheDocument();
+    expect(queryByText('No active jobs')).toBeNull();
   });
 
   it('renders rows with title, drive, percent, and formatted ETA cells', () => {

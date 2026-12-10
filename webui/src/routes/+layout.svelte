@@ -5,6 +5,7 @@
   import { initPWA } from '$lib/pwa';
   import { authState, checkAuth } from '$lib/auth';
   import TopNav from '$lib/components/desktop/TopNav.svelte';
+  import ConnectionBanner from '$lib/components/ConnectionBanner.svelte';
   import SignIn from '$lib/components/SignIn.svelte';
   import UpdateToast from '$lib/components/UpdateToast.svelte';
   import ToastHost from '$lib/components/ToastHost.svelte';
@@ -49,6 +50,7 @@
 {#if $authState === 'required'}
   <SignIn />
 {:else if $authState !== 'checking'}
+  <ConnectionBanner />
   <TopNav />
   <slot />
 {/if}

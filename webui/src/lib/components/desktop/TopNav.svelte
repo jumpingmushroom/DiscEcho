@@ -1,7 +1,6 @@
 <script lang="ts">
   import { page } from '$app/stores';
-  import { liveStatus } from '$lib/store';
-  import LiveDot from '$lib/components/LiveDot.svelte';
+  import ConnectionStatus from '$lib/components/ConnectionStatus.svelte';
   import Icon, { type IconName } from '$lib/icons/Icon.svelte';
 
   type Section = { id: string; label: string; href: string; icon: IconName };
@@ -42,7 +41,7 @@
         </a>
       {/each}
     </nav>
-    <LiveDot label={$liveStatus === 'live' ? 'LIVE' : 'WAIT'} />
+    <ConnectionStatus />
   </div>
 </header>
 

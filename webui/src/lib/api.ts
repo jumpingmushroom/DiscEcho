@@ -3,10 +3,20 @@ import { authState } from './auth';
 
 // X-DiscEcho is required by the daemon on cookie-authenticated mutations.
 async function request(path: string, init: RequestInit): Promise<Response> {
-  const res = await fetch(path, {
-    ...init,
-    headers: { ...(init.headers as Record<string, string>), 'X-DiscEcho': '1' },
-  });
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...init,
+      headers: { ...(init.headers as Record<string, string>), 'X-DiscEcho': '1' },
+    });
+  } catch (e) {
+    // fetch only rejects on network failure; its "Failed to fetch" text
+    // was shown to users verbatim.
+    if (e instanceof TypeError) {
+      throw new Error("Can't reach DiscEcho. Check the connection and try again.");
+    }
+    throw e;
+  }
   if (!res.ok) {
     if (res.status === 401) authState.set('required');
     const body = await res.text().catch(() => '');

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Job, Disc, Drive } from '$lib/wire';
-  import { discs, drives } from '$lib/store';
+  import { discs, drives, bootstrapped } from '$lib/store';
   import DiscTypeBadge from '$lib/components/DiscTypeBadge.svelte';
   import PipelineStepperMini from '$lib/components/PipelineStepperMini.svelte';
   import { createEventDispatcher } from 'svelte';
@@ -32,7 +32,9 @@
 
 <div class="overflow-hidden rounded-2xl border border-border bg-surface-1">
   {#if jobs.length === 0}
-    <div class="p-6 text-center text-[13px] text-text-3">No active jobs</div>
+    <div class="p-6 text-center text-[13px] text-text-3">
+      {$bootstrapped ? 'No active jobs' : 'Loading…'}
+    </div>
   {:else}
     <table class="w-full table-auto text-left">
       <thead class="border-b border-border">

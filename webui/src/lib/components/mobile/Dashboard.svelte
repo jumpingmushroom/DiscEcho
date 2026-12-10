@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { drives, jobs, discs, profiles, liveStatus, stats } from '$lib/store';
+  import { drives, jobs, discs, profiles, stats, bootstrapped } from '$lib/store';
   import AppBar from './AppBar.svelte';
   import TabBar from './TabBar.svelte';
-  import LiveDot from '$lib/components/LiveDot.svelte';
+  import ConnectionStatus from '$lib/components/ConnectionStatus.svelte';
   import AwaitingDecisionList from '$lib/components/AwaitingDecisionList.svelte';
   import StatsGrid from './StatsGrid.svelte';
   import DriveCard from './DriveCard.svelte';
@@ -47,7 +47,7 @@
 <div class="min-h-screen pb-24">
   <AppBar title="Drives">
     <div slot="right" class="flex items-center gap-2">
-      <LiveDot label={$liveStatus === 'live' ? 'LIVE' : 'WAIT'} />
+      <ConnectionStatus />
     </div>
   </AppBar>
 
@@ -87,7 +87,7 @@
           class="rounded-2xl border border-dashed border-border p-4 text-center text-text-3"
           style="font-size: var(--ts-meta)"
         >
-          No drives detected.
+          {$bootstrapped ? 'No drives detected.' : 'Loading…'}
         </div>
       {/each}
     </div>
@@ -105,7 +105,7 @@
         class="rounded-2xl border border-dashed border-border p-4 text-center text-text-3"
         style="font-size: var(--ts-meta)"
       >
-        No queued jobs.
+        {$bootstrapped ? 'No queued jobs.' : 'Loading…'}
       </div>
     {:else}
       <div class="overflow-hidden rounded-2xl border border-border bg-surface-1">

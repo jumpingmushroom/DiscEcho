@@ -35,6 +35,15 @@ describe('api helpers', () => {
     await expect(apiGet('/api/state')).rejects.toThrow(/500/);
   });
 
+  it('turns a network failure into a readable message and leaves auth alone', async () => {
+    authState.set('signed-in');
+    fetchSpy.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await expect(apiPost('/api/discs/d1/identify', {})).rejects.toThrow(
+      "Can't reach DiscEcho. Check the connection and try again.",
+    );
+    expect(get(authState)).toBe('signed-in');
+  });
+
   it('apiPost sends JSON body', async () => {
     fetchSpy.mockResolvedValueOnce({
       ok: true,

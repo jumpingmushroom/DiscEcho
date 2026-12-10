@@ -38,6 +38,9 @@ export const notifications = writable<Notification[]>([]);
 export const discs = writable<Record<string, Disc>>({});
 export const logs = writable<Record<string, LogLine[]>>({});
 export const liveStatus = writable<LiveStatus>('connecting');
+// False until the first snapshot lands, so empty lists read "Loading…"
+// instead of claiming there are no drives or jobs.
+export const bootstrapped = writable(false);
 export const selectedJobID = writable<string | null>(null);
 export const stats = writable<Stats | undefined>(undefined);
 
@@ -138,6 +141,7 @@ export async function bootstrap(): Promise<void> {
   settings.set(snap.settings ?? {});
   discs.set(Object.fromEntries((snap.discs ?? []).map((d) => [d.id, d])));
   stats.set(snap.stats);
+  bootstrapped.set(true);
   // Notifications fetched separately (not in the snapshot).
   try {
     const ns = await apiGet<Notification[]>('/api/notifications');
@@ -167,6 +171,7 @@ export function handleSSEEvent(name: string, payload: unknown): void {
       profiles.set(snap.profiles ?? []);
       settings.set(snap.settings ?? {});
       discs.set(Object.fromEntries((snap.discs ?? []).map((d) => [d.id, d])));
+      bootstrapped.set(true);
       stats.set(snap.stats);
       break;
     }

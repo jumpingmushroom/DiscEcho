@@ -43,13 +43,13 @@ describe('TopNav', () => {
     expect(getByText('Dashboard').closest('a')?.className).not.toMatch(/active/);
   });
 
-  it('renders LIVE label when liveStatus is live, WAIT otherwise', () => {
+  it('renders the connection status label', () => {
     liveStatus.set('live');
     const { getByText, unmount } = render(TopNav);
     expect(getByText('LIVE')).toBeInTheDocument();
     unmount();
-    liveStatus.set('connecting');
+    liveStatus.set('reconnecting');
     const r = render(TopNav);
-    expect(r.getByText('WAIT')).toBeInTheDocument();
+    expect(r.getByText('RECONNECTING')).toBeInTheDocument();
   });
 });

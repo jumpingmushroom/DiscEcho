@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render } from '@testing-library/svelte';
 import DesktopDashboard from './DesktopDashboard.svelte';
-import { drives, discs, jobs, profiles, settings } from '$lib/store';
+import { drives, discs, jobs, profiles, settings, bootstrapped } from '$lib/store';
 import type { Disc, Drive } from '$lib/wire';
 
 const drive: Drive = {
@@ -59,5 +59,22 @@ describe('DesktopDashboard', () => {
     const card = getByText('The Lighthouse Keeper');
     const driveCard = getByText('ASUS BW-16D1HT');
     expect(card.compareDocumentPosition(driveCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('says Loading, not "No drives detected", before the first snapshot', () => {
+    drives.set([]);
+    discs.set({});
+    bootstrapped.set(false);
+    const { getAllByText, queryByText } = render(DesktopDashboard);
+    expect(getAllByText('Loading…').length).toBeGreaterThan(0);
+    expect(queryByText('No drives detected.')).toBeNull();
+  });
+
+  it('shows "No drives detected" once loaded with no drives', () => {
+    drives.set([]);
+    discs.set({});
+    bootstrapped.set(true);
+    const { getByText } = render(DesktopDashboard);
+    expect(getByText('No drives detected.')).toBeInTheDocument();
   });
 });

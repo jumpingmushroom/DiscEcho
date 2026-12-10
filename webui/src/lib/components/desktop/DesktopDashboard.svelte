@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { drives, jobs, discs, profiles, selectedJobID, stats } from '$lib/store';
+  import { drives, jobs, discs, profiles, selectedJobID, stats, bootstrapped } from '$lib/store';
   import DriveHeroCard from './DriveHeroCard.svelte';
   import QueueTable from './QueueTable.svelte';
   import EncodeQueueCard from './EncodeQueueCard.svelte';
@@ -89,7 +89,7 @@
       {/if}
     {:else}
       <div class="rounded-2xl border border-dashed border-border p-6 text-center text-text-3">
-        No drives detected.
+        {$bootstrapped ? 'No drives detected.' : 'Loading…'}
       </div>
     {/each}
   </div>

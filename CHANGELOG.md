@@ -26,6 +26,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   "0 matches" and could not be skipped. They now appear as compact
   "Recent failures" rows with the disc title, the failure reason, View job
   and Retry, and drop off the dashboard after 24 hours (History keeps them).
+- The dashboard says "Loading…" until its first data arrives instead of
+  claiming "No drives detected". The connection pill now shows CONNECTING,
+  LIVE or RECONNECTING in grey, green or amber (it was a green dot labelled
+  "WAIT"), and a banner warns that the data may be stale while the live
+  connection is down. Network failures show a readable message instead of
+  "Failed to fetch".
 
 ## [0.35.0] - 2026-12-10
 
