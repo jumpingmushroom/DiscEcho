@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-10
+
 ### Added
 - When `DISCECHO_TOKEN` is set, the web UI now shows a sign-in screen instead
   of an empty dashboard, and keeps you signed in with a cookie session (sign
